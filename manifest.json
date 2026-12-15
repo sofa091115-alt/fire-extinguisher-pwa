@@ -2,7 +2,7 @@
   "name": "Учёт огнетушителей СЭС",
   "short_name": "Огнетушители",
   "description": "Система контроля средств пожаротушения на солнечных электростанциях",
-  "start_url": "/",
+  "start_url": "./",
   "display": "standalone",
   "background_color": "#f0f2f5",
   "theme_color": "#d32f2f",
