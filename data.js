@@ -113,10 +113,10 @@ const EXTINGUISHER_TYPES = [
 
 // Настройки организации и ролей
 const ORGANIZATION = {
-  fullName: "ООО «Хевел»",
-  shortName: "Хевел",
-  responsiblePerson: "Начальник отдела производственной безопасности",
-  responsibleName: "Жалгас"
+  fullName: "АО «Солнечный ветер»",
+  shortName: "Солнечный ветер",
+  responsiblePerson: "Начальник управления производственной безопасности",
+  responsibleName: "Усеев Ислам"
 };
 
 // Роли и PIN-коды (упрощенная авторизация)
