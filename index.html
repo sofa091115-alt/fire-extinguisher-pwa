@@ -12,25 +12,75 @@
   
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
-  <div class="header">
-    <h1>🧯 Учёт огнетушителей</h1>
-    <div class="subtitle" id="user-info">Система контроля ПБ на СЭС</div>
+  <!-- ЭКРАН АВТОРИЗАЦИИ -->
+  <div class="login-screen" id="login-screen">
+    <div class="login-card">
+      <h1>🧯 Учёт огнетушителей</h1>
+      <div class="subtitle">Система контроля ПБ на СЭС</div>
+      
+      <div class="role-selector">
+        <div class="role-btn active" data-role="admin" onclick="selectRole('admin')">
+          <strong>👑 Администратор</strong>
+          <small>Полный доступ</small>
+        </div>
+        <div class="role-btn" data-role="responsible" onclick="selectRole('responsible')">
+          <strong>👷 Ответственный</strong>
+          <small>Своя СЭС</small>
+        </div>
+      </div>
+      
+      <div class="form-group" id="station-select-group" style="display: none;">
+        <label>Выберите вашу СЭС:</label>
+        <select id="login-station"></select>
+      </div>
+      
+      <div style="text-align: center; margin: 16px 0;">
+        <label style="font-size: 14px; color: #666;">Введите PIN-код:</label>
+        <div class="pin-input">
+          <input type="password" maxlength="1" class="pin-digit" data-index="0">
+          <input type="password" maxlength="1" class="pin-digit" data-index="1">
+          <input type="password" maxlength="1" class="pin-digit" data-index="2">
+          <input type="password" maxlength="1" class="pin-digit" data-index="3">
+        </div>
+      </div>
+      
+      <div class="login-error" id="login-error"></div>
+      
+      <button class="btn btn-primary" onclick="doLogin()">Войти</button>
+      
+      <div style="margin-top: 16px; padding: 12px; background: #f5f5f5; border-radius: 8px; font-size: 12px; color: #666;">
+        <strong>Тестовые PIN-коды:</strong><br>
+        Администратор: <strong>1234</strong><br>
+        Ответственный: <strong>5678</strong>
+      </div>
+    </div>
   </div>
 
-  <div class="container">
+  <!-- ОСНОВНОЕ ПРИЛОЖЕНИЕ -->
+  <div class="header" id="main-header" style="display: none;">
+    <h1>🧯 Учёт огнетушителей</h1>
+    <div class="subtitle" id="user-info">—</div>
+  </div>
+
+  <div class="container" id="main-container" style="display: none;">
+
+    <!-- Блок уведомлений -->
+    <div id="notifications-block"></div>
 
     <div class="nav">
       <button class="active" data-tab="dashboard">Дашборд</button>
       <button data-tab="stations">СЭС</button>
       <button data-tab="extinguishers">Огнетушители</button>
       <button data-tab="journal">Журнал</button>
+      <button data-tab="analytics">Аналитика</button>
       <button data-tab="scan">Сканер</button>
     </div>
 
-    <!-- Вкладка: Дашборд -->
+    <!-- Дашборд -->
     <div id="tab-dashboard" class="tab-content">
       <div class="kpi-grid">
         <div class="kpi-card total">
@@ -56,11 +106,17 @@
         <button class="btn btn-primary" onclick="switchTab('scan')" style="margin-top: 12px;">
           📷 Сканировать огнетушитель
         </button>
+        <button class="btn btn-info" onclick="showInventoryAct()" style="margin-top: 8px; width: 100%;">
+          📝 Акт инвентаризации
+        </button>
         <button class="btn btn-secondary" onclick="exportData()" style="margin-top: 8px; width: 100%;">
           📥 Экспорт данных (JSON)
         </button>
         <button class="btn btn-secondary" onclick="document.getElementById('import-file').click()" style="margin-top: 8px; width: 100%;">
           📤 Импорт данных
+        </button>
+        <button class="btn btn-secondary" onclick="logout()" style="margin-top: 8px; width: 100%; background: #ffebee; color: #c62828;">
+          🚪 Выйти из системы
         </button>
         <input type="file" id="import-file" accept=".json" style="display:none" onchange="importData(event)">
       </div>
@@ -71,13 +127,13 @@
       </div>
     </div>
 
-    <!-- Вкладка: СЭС -->
+    <!-- СЭС -->
     <div id="tab-stations" class="tab-content" style="display:none;">
       <input type="text" class="search-box" id="station-search" placeholder="🔍 Поиск СЭС...">
       <div id="stations-list"></div>
     </div>
 
-    <!-- Вкладка: Огнетушители -->
+    <!-- Огнетушители -->
     <div id="tab-extinguishers" class="tab-content" style="display:none;">
       <input type="text" class="search-box" id="ext-search" placeholder="🔍 Поиск по инв. номеру...">
       <button class="btn btn-primary" onclick="showAddExtinguisherModal()" style="margin-bottom: 12px;">
@@ -89,7 +145,7 @@
       <div id="extinguishers-list"></div>
     </div>
 
-    <!-- Вкладка: Журнал -->
+    <!-- Журнал -->
     <div id="tab-journal" class="tab-content" style="display:none;">
       <div class="card no-print">
         <h3>📋 Журнал учёта первичных средств пожаротушения</h3>
@@ -134,8 +190,7 @@
               <th style="width: 120px;">Примечание</th>
             </tr>
           </thead>
-          <tbody id="journal-tbody">
-          </tbody>
+          <tbody id="journal-tbody"></tbody>
         </table>
       </div>
 
@@ -146,7 +201,56 @@
       </div>
     </div>
 
-    <!-- Вкладка: Сканер -->
+    <!-- Аналитика -->
+    <div id="tab-analytics" class="tab-content" style="display:none;">
+      <div class="card no-print">
+        <h3>📊 Аналитика и отчёты</h3>
+        <p style="color: #666; margin-bottom: 12px;">Визуализация данных по огнетушителям</p>
+        
+        <div class="journal-controls">
+          <select id="analytics-station-filter">
+            <option value="all">Все СЭС</option>
+          </select>
+          <button class="btn btn-info" onclick="printAnalytics()" style="width: auto; min-width: 120px;">
+            🖨 Печать
+          </button>
+        </div>
+      </div>
+
+      <div class="analytics-grid">
+        <div class="chart-card">
+          <h4>Статус огнетушителей</h4>
+          <div class="chart-container">
+            <canvas id="chart-status"></canvas>
+          </div>
+        </div>
+        <div class="chart-card">
+          <h4>По типам огнетушителей</h4>
+          <div class="chart-container">
+            <canvas id="chart-types"></canvas>
+          </div>
+        </div>
+        <div class="chart-card">
+          <h4>По категориям</h4>
+          <div class="chart-container">
+            <canvas id="chart-categories"></canvas>
+          </div>
+        </div>
+        <div class="chart-card">
+          <h4>Топ-10 СЭС по количеству</h4>
+          <div class="chart-container">
+            <canvas id="chart-stations"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Сводная таблица по СЭС</h3>
+        <div id="analytics-summary"></div>
+      </div>
+    </div>
+
+    <!-- Сканер -->
     <div id="tab-scan" class="tab-content" style="display:none;">
       <div class="card">
         <h3>Сканирование QR-кода</h3>
@@ -169,12 +273,11 @@
 
   <div class="sync-status online" id="sync-status">● Онлайн</div>
 
-  <!-- Модальное окно: карточка огнетушителя -->
+  <!-- Модальные окна -->
   <div class="modal" id="modal-extinguisher">
     <div class="modal-content" id="modal-extinguisher-content"></div>
   </div>
 
-  <!-- Модальное окно: добавление/редактирование огнетушителя -->
   <div class="modal" id="modal-add">
     <div class="modal-content">
       <h2 id="modal-add-title">Новый огнетушитель</h2>
@@ -229,21 +332,20 @@
     </div>
   </div>
 
-  <!-- Модальное окно: проверка -->
   <div class="modal" id="modal-inspection">
     <div class="modal-content" id="modal-inspection-content"></div>
   </div>
 
-  <!-- Модальное окно: QR-код огнетушителя -->
   <div class="modal" id="modal-qr">
-    <div class="modal-content" id="modal-qr-content" style="text-align: center;">
-    </div>
+    <div class="modal-content" id="modal-qr-content" style="text-align: center;"></div>
   </div>
 
-  <!-- Модальное окно: Массовая печать QR -->
   <div class="modal" id="modal-bulk-qr">
-    <div class="modal-content large" id="modal-bulk-qr-content">
-    </div>
+    <div class="modal-content large" id="modal-bulk-qr-content"></div>
+  </div>
+
+  <div class="modal" id="modal-act">
+    <div class="modal-content large" id="modal-act-content"></div>
   </div>
 
 </body>
