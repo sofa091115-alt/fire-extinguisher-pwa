@@ -96,17 +96,25 @@ const LOCATIONS = [
 
 // Типы огнетушителей
 const EXTINGUISHER_TYPES = [
-  {id: 1, name: "ОП-2", category: "Порошковый"},
-  {id: 2, name: "ОП-4", category: "Порошковый"},
-  {id: 3, name: "ОП-5", category: "Порошковый"},
-  {id: 4, name: "ОП-8", category: "Порошковый"},
-  {id: 5, name: "ОП-10", category: "Порошковый"},
-  {id: 6, name: "ОП-50", category: "Порошковый"},
-  {id: 7, name: "ОП-100", category: "Порошковый"},
-  {id: 8, name: "ОУ-1", category: "Углекислотный"},
-  {id: 9, name: "ОУ-2", category: "Углекислотный"},
-  {id: 10, name: "ОУ-5", category: "Углекислотный"},
-  {id: 11, name: "ОУ-10", category: "Углекислотный"},
-  {id: 12, name: "ОУ-40", category: "Углекислотный"},
-  {id: 13, name: "ОУ-80", category: "Углекислотный"}
+  {id: 1, name: "ОП-2", category: "Порошковый", charge: "2 кг"},
+  {id: 2, name: "ОП-4", category: "Порошковый", charge: "4 кг"},
+  {id: 3, name: "ОП-5", category: "Порошковый", charge: "5 кг"},
+  {id: 4, name: "ОП-8", category: "Порошковый", charge: "8 кг"},
+  {id: 5, name: "ОП-10", category: "Порошковый", charge: "10 кг"},
+  {id: 6, name: "ОП-50", category: "Порошковый", charge: "50 кг"},
+  {id: 7, name: "ОП-100", category: "Порошковый", charge: "100 кг"},
+  {id: 8, name: "ОУ-1", category: "Углекислотный", charge: "1 кг"},
+  {id: 9, name: "ОУ-2", category: "Углекислотный", charge: "2 кг"},
+  {id: 10, name: "ОУ-5", category: "Углекислотный", charge: "5 кг"},
+  {id: 11, name: "ОУ-10", category: "Углекислотный", charge: "10 кг"},
+  {id: 12, name: "ОУ-40", category: "Углекислотный", charge: "40 кг"},
+  {id: 13, name: "ОУ-80", category: "Углекислотный", charge: "80 кг"}
 ];
+
+// Настройки организации (для титульного листа журнала)
+const ORGANIZATION = {
+  fullName: "ООО «Хевел» (указать полное наименование организации)",
+  shortName: "Хевел",
+  responsiblePerson: "Начальник отдела производственной безопасности",
+  responsibleName: "Жалгас"
+};
