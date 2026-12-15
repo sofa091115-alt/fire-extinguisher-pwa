@@ -2,11 +2,11 @@
 // БАЗА ДАННЫХ (IndexedDB)
 // ============================================================
 let db;
-let editingExtinguisherId = null; // ID редактируемого огнетушителя
+let editingExtinguisherId = null;
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("FireExtDB", 2); // Версия 2 — добавлены новые поля
+    const request = indexedDB.open("FireExtDB", 2);
     
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -29,14 +29,12 @@ function openDB() {
         inspStore.createIndex("date", "date");
       }
       
-      // Миграция: если версия 1 -> 2, добавляем новые поля в существующие записи
       if (event.oldVersion < 2) {
         const extStore = event.target.transaction.objectStore("extinguishers");
         extStore.openCursor().onsuccess = (e) => {
           const cursor = e.target.result;
           if (cursor) {
             const data = cursor.value;
-            // Добавляем новые поля, если их нет
             if (!data.serialNumber) data.serialNumber = '';
             if (!data.manufactureDate) data.manufactureDate = '';
             if (!data.pressure) data.pressure = '';
@@ -343,6 +341,9 @@ async function showExtinguisherCard(extId) {
     <button class="btn btn-info" onclick="editExtinguisher('${ext.id}')" style="margin-top: 12px; width: 100%;">
       ✏️ Редактировать
     </button>
+    <button class="btn btn-info" onclick="showQRCode('${ext.id}')" style="margin-top: 8px; width: 100%;">
+      📱 Сгенерировать QR-код
+    </button>
     <button class="btn btn-success" onclick="showInspectionForm('${ext.id}')" style="margin-top: 8px; width: 100%;">
       ✓ Провести проверку
     </button>
@@ -375,7 +376,7 @@ async function showExtinguisherCard(extId) {
 }
 
 // ============================================================
-// РЕДАКТИРОВАНИЕ ОГНЕТУШИТЕЛЯ (НОВОЕ)
+// РЕДАКТИРОВАНИЕ ОГНЕТУШИТЕЛЯ
 // ============================================================
 async function editExtinguisher(extId) {
   const ext = await dbGet("extinguishers", extId);
@@ -383,7 +384,6 @@ async function editExtinguisher(extId) {
   
   editingExtinguisherId = extId;
   
-  // Заполняем выпадающие списки
   const stationSelect = document.getElementById('new-station');
   stationSelect.innerHTML = STATIONS.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
   
@@ -393,7 +393,6 @@ async function editExtinguisher(extId) {
   const typeSelect = document.getElementById('new-type');
   typeSelect.innerHTML = EXTINGUISHER_TYPES.map(t => `<option value="${t.id}">${t.name} (${t.category})</option>`).join('');
   
-  // Заполняем поля данными
   document.getElementById('new-inv-number').value = ext.inventoryNumber || '';
   document.getElementById('new-serial-number').value = ext.serialNumber || '';
   document.getElementById('new-type').value = ext.typeId;
@@ -470,11 +469,9 @@ async function saveInspection(extId) {
   
   await dbAdd("inspections", inspection);
   
-  // Обновляем дату последнего осмотра в карточке огнетушителя
   const ext = await dbGet("extinguishers", extId);
   if (ext) {
     ext.lastInspectionDate = new Date().toISOString().split('T')[0];
-    // Следующий осмотр — через 3 месяца (квартальный)
     const nextDate = new Date();
     nextDate.setMonth(nextDate.getMonth() + 3);
     ext.nextInspectionDate = nextDate.toISOString().split('T')[0];
@@ -502,7 +499,6 @@ function showAddExtinguisherModal() {
   const typeSelect = document.getElementById('new-type');
   typeSelect.innerHTML = EXTINGUISHER_TYPES.map(t => `<option value="${t.id}">${t.name} (${t.category})</option>`).join('');
   
-  // Очистка полей
   document.getElementById('new-inv-number').value = '';
   document.getElementById('new-serial-number').value = '';
   document.getElementById('new-manufacture-date').value = '';
@@ -529,7 +525,6 @@ async function saveNewExtinguisher() {
   
   const type = EXTINGUISHER_TYPES.find(t => t.id === typeId);
   
-  // Рассчитываем следующую перезарядку (5 лет)
   const nextDate = lastRechargeDate ? new Date(lastRechargeDate + '-01') : new Date();
   nextDate.setFullYear(nextDate.getFullYear() + 5);
   const nextRechargeDate = nextDate.toISOString().slice(0, 7) + '-01';
@@ -586,7 +581,7 @@ async function deleteExtinguisher(extId) {
 }
 
 // ============================================================
-// ЖУРНАЛ ПО ГОСТ Р 59641-2021 (НОВОЕ)
+// ЖУРНАЛ ПО ГОСТ Р 59641-2021
 // ============================================================
 async function initJournalFilter() {
   const select = document.getElementById('journal-station-filter');
@@ -611,7 +606,6 @@ async function renderJournal() {
     filtered = extinguishers.filter(e => e.stationId === parseInt(filterValue));
   }
   
-  // Сортировка по СЭС и месту
   filtered.sort((a, b) => {
     if (a.stationId !== b.stationId) return a.stationId - b.stationId;
     return a.location.localeCompare(b.location, 'ru');
@@ -644,7 +638,7 @@ async function renderJournal() {
     
     const pressureDisplay = ext.pressure || charge;
     
-    const row = `
+    return `
       <tr>
         <td>${rowNum++}</td>
         <td>${station?.name || '—'}</td>
@@ -659,10 +653,8 @@ async function renderJournal() {
         <td>${ext.comment || '—'}</td>
       </tr>
     `;
-    return row;
   }).join('');
   
-  // Заполняем титульный лист для печати
   const selectedStation = filterValue !== 'all' ? STATIONS.find(s => s.id === parseInt(filterValue)) : null;
   document.getElementById('print-org-name').textContent = ORGANIZATION.fullName;
   document.getElementById('print-station-name').textContent = selectedStation ? selectedStation.name : 'Все объекты';
@@ -700,8 +692,7 @@ async function exportJournalToExcel() {
     return new Date(d).toLocaleDateString('ru-RU');
   };
   
-  // Формируем CSV с BOM для корректного отображения в Excel
-  let csv = '\uFEFF'; // BOM для UTF-8
+  let csv = '\uFEFF';
   csv += '№ п/п;Наименование объекта защиты;Марка (модель) огнетушителя;Заводской номер;Дата изготовления (год, месяц);Дата зарядки (год, месяц);Давление по манометру, МПа (масса заряда, кг);Место установки (расположения);Дата последнего осмотра;Дата следующего осмотра;Примечание\n';
   
   let rowNum = 1;
@@ -820,6 +811,163 @@ async function findByInventoryNumber() {
 }
 
 // ============================================================
+// ГЕНЕРАЦИЯ QR-КОДА
+// ============================================================
+async function showQRCode(extId) {
+  const ext = await dbGet("extinguishers", extId);
+  if (!ext) return;
+  
+  const station = STATIONS.find(s => s.id === ext.stationId);
+  
+  const qrContent = ext.inventoryNumber;
+  
+  const html = `
+    <h2>QR-код огнетушителя</h2>
+    <div class="qr-container">
+      <div class="qr-info">
+        <strong>${ext.typeName}</strong>
+        Инв. № ${ext.inventoryNumber}
+      </div>
+      <div class="qr-code-box" id="qr-code-display"></div>
+      <div class="qr-info">
+        ${station?.name || '—'}<br>
+        ${ext.location}
+      </div>
+      <div class="qr-buttons no-print">
+        <button class="btn btn-primary" onclick="printSingleQR()">
+          🖨 Печать
+        </button>
+        <button class="btn btn-secondary" onclick="downloadQR('${ext.inventoryNumber}')">
+          💾 Скачать PNG
+        </button>
+        <button class="btn btn-secondary" onclick="closeModal('modal-qr')">
+          Закрыть
+        </button>
+      </div>
+    </div>
+  `;
+  
+  document.getElementById('modal-qr-content').innerHTML = html;
+  document.getElementById('modal-qr').classList.add('active');
+  closeModal('modal-extinguisher');
+  
+  setTimeout(() => {
+    const qrContainer = document.getElementById('qr-code-display');
+    if (qrContainer) {
+      qrContainer.innerHTML = '';
+      new QRCode(qrContainer, {
+        text: qrContent,
+        width: 200,
+        height: 200,
+        colorDark: '#000000',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.H
+      });
+    }
+  }, 100);
+}
+
+function printSingleQR() {
+  window.print();
+}
+
+async function downloadQR(inventoryNumber) {
+  const qrContainer = document.getElementById('qr-code-display');
+  const img = qrContainer.querySelector('img');
+  const canvas = qrContainer.querySelector('canvas');
+  
+  let dataUrl;
+  if (img && img.src) {
+    dataUrl = img.src;
+  } else if (canvas) {
+    dataUrl = canvas.toDataURL('image/png');
+  }
+  
+  if (dataUrl) {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `QR_${inventoryNumber}.png`;
+    a.click();
+    alert('✓ QR-код сохранён');
+  } else {
+    alert('Не удалось сохранить QR-код. Попробуйте сделать скриншот.');
+  }
+}
+
+// ============================================================
+// МАССОВАЯ ГЕНЕРАЦИЯ QR-КОДОВ
+// ============================================================
+async function showBulkQRModal() {
+  const extinguishers = await dbGetAll("extinguishers");
+  
+  if (extinguishers.length === 0) {
+    alert('Нет огнетушителей для генерации QR-кодов');
+    return;
+  }
+  
+  const html = `
+    <h2>Массовая печать QR-кодов</h2>
+    <p style="color: #666; margin-bottom: 16px;">
+      Будет сгенерировано QR-кодов: ${extinguishers.length} шт.
+    </p>
+    <div class="qr-buttons no-print" style="margin-bottom: 16px;">
+      <button class="btn btn-primary" onclick="printBulkQR()">
+        🖨 Печать всех
+      </button>
+      <button class="btn btn-secondary" onclick="closeModal('modal-bulk-qr')">
+        Закрыть
+      </button>
+    </div>
+    <div class="qr-grid" id="bulk-qr-grid">
+      <div class="empty">Генерация QR-кодов...</div>
+    </div>
+  `;
+  
+  document.getElementById('modal-bulk-qr-content').innerHTML = html;
+  document.getElementById('modal-bulk-qr').classList.add('active');
+  
+  setTimeout(async () => {
+    const grid = document.getElementById('bulk-qr-grid');
+    grid.innerHTML = '';
+    
+    for (const ext of extinguishers) {
+      const station = STATIONS.find(s => s.id === ext.stationId);
+      const card = document.createElement('div');
+      card.className = 'qr-card';
+      card.innerHTML = `
+        <div class="qr-info">
+          <strong>${ext.typeName}</strong>
+          Инв. № ${ext.inventoryNumber}
+        </div>
+        <div class="qr-code-box" id="qr-bulk-${ext.id}"></div>
+        <div class="qr-info">
+          ${ext.location}
+        </div>
+      `;
+      grid.appendChild(card);
+      
+      setTimeout(() => {
+        const qrContainer = document.getElementById(`qr-bulk-${ext.id}`);
+        if (qrContainer) {
+          new QRCode(qrContainer, {
+            text: ext.inventoryNumber,
+            width: 150,
+            height: 150,
+            colorDark: '#000000',
+            colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.H
+          });
+        }
+      }, 50);
+    }
+  }, 200);
+}
+
+function printBulkQR() {
+  window.print();
+}
+
+// ============================================================
 // ЭКСПОРТ / ИМПОРТ ДАННЫХ
 // ============================================================
 async function exportData() {
@@ -909,7 +1057,7 @@ async function initApp() {
   const extinguishers = await dbGetAll("extinguishers");
   if (extinguishers.length === 0) {
     setTimeout(() => {
-      alert('Добро пожаловать!\n\nПриложение готово к работе.\n\nЧтобы начать:\n1. Перейдите на вкладку "Огнетушители"\n2. Нажмите "+ Добавить огнетушитель"\n3. Заполните данные по вашим огнетушителям\n\nНовая функция: вкладка "Журнал" формирует журнал учёта по форме ГОСТ Р 59641-2021.');
+      alert('Добро пожаловать!\n\nПриложение готово к работе.\n\nЧтобы начать:\n1. Перейдите на вкладку "Огнетушители"\n2. Нажмите "+ Добавить огнетушитель"\n3. Заполните данные по вашим огнетушителям\n\nНовые функции:\n- Вкладка "Журнал" — журнал учёта по ГОСТ Р 59641-2021\n- Кнопка "📱 Сгенерировать QR-код" в карточке огнетушителя\n- Кнопка "📱 Печать всех QR-кодов" на вкладке Огнетушители');
     }, 500);
   }
 }
