@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#d32f2f">
+  <title>Учёт огнетушителей — СЭС</title>
+  
+  <!-- PWA manifest -->
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  
+  <!-- Стили -->
+  <link rel="stylesheet" href="style.css">
+  
+  <!-- Библиотека для сканирования QR (подгружается с CDN) -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+
+  <!-- Шапка -->
+  <div class="header">
+    <h1>🧯 Учёт огнетушителей</h1>
+    <div class="subtitle" id="user-info">Система контроля ПБ на СЭС</div>
+  </div>
+
+  <div class="container">
+
+    <!-- Навигация -->
+    <div class="nav">
+      <button class="active" data-tab="dashboard">Дашборд</button>
+      <button data-tab="stations">СЭС</button>
+      <button data-tab="extinguishers">Огнетушители</button>
+      <button data-tab="scan">Сканер</button>
+    </div>
+
+    <!-- Вкладка: Дашборд -->
+    <div id="tab-dashboard" class="tab-content">
+      <div class="kpi-grid">
+        <div class="kpi-card total">
+          <div class="value" id="kpi-total">0</div>
+          <div class="label">Всего огнетушителей</div>
+        </div>
+        <div class="kpi-card ok">
+          <div class="value" id="kpi-ok">0</div>
+          <div class="label">В норме</div>
+        </div>
+        <div class="kpi-card warn">
+          <div class="value" id="kpi-warn">0</div>
+          <div class="label">Скоро ТО (30 дн.)</div>
+        </div>
+        <div class="kpi-card danger">
+          <div class="value" id="kpi-danger">0</div>
+          <div class="label">Просрочено</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Быстрые действия</h3>
+        <button class="btn btn-primary" onclick="switchTab('scan')" style="margin-top: 12px;">
+          📷 Сканировать огнетушитель
+        </button>
+        <button class="btn btn-secondary" onclick="exportData()" style="margin-top: 8px; width: 100%;">
+          📥 Экспорт данных (Excel)
+        </button>
+        <button class="btn btn-secondary" onclick="document.getElementById('import-file').click()" style="margin-top: 8px; width: 100%;">
+          📤 Импорт данных
+        </button>
+        <input type="file" id="import-file" accept=".json" style="display:none" onchange="importData(event)">
+      </div>
+
+      <div class="card">
+        <h3>Последние проверки</h3>
+        <div id="recent-inspections"></div>
+      </div>
+    </div>
+
+    <!-- Вкладка: СЭС -->
+    <div id="tab-stations" class="tab-content" style="display:none;">
+      <input type="text" class="search-box" id="station-search" placeholder="🔍 Поиск СЭС...">
+      <div id="stations-list"></div>
+    </div>
+
+    <!-- Вкладка: Огнетушители -->
+    <div id="tab-extinguishers" class="tab-content" style="display:none;">
+      <input type="text" class="search-box" id="ext-search" placeholder="🔍 Поиск по инв. номеру...">
+      <button class="btn btn-primary" onclick="showAddExtinguisherModal()" style="margin-bottom: 12px;">
+        + Добавить огнетушитель
+      </button>
+      <div id="extinguishers-list"></div>
+    </div>
+
+    <!-- Вкладка: Сканер -->
+    <div id="tab-scan" class="tab-content" style="display:none;">
+      <div class="card">
+        <h3>Сканирование QR-кода</h3>
+        <p style="margin-bottom: 12px; color: #666;">Наведите камеру на QR-код огнетушителя</p>
+        <div id="qr-reader"></div>
+        <button class="btn btn-secondary" onclick="toggleScanner()" id="scan-btn" style="margin-top: 12px; width: 100%;">
+          📷 Включить камеру
+        </button>
+      </div>
+
+      <div class="card">
+        <h3>Ручной ввод</h3>
+        <p style="margin-bottom: 12px; color: #666;">Если QR не читается — введите инвентарный номер</p>
+        <input type="text" class="search-box" id="manual-inv" placeholder="Инвентарный номер">
+        <button class="btn btn-primary" onclick="findByInventoryNumber()">Найти</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Индикатор онлайн/офлайн -->
+  <div class="sync-status online" id="sync-status">● Онлайн</div>
+
+  <!-- Модальное окно: карточка огнетушителя -->
+  <div class="modal" id="modal-extinguisher">
+    <div class="modal-content" id="modal-extinguisher-content"></div>
+  </div>
+
+  <!-- Модальное окно: добавление огнетушителя -->
+  <div class="modal" id="modal-add">
+    <div class="modal-content">
+      <h2>Новый огнетушитель</h2>
+      <div class="form-group">
+        <label>Инвентарный номер</label>
+        <input type="text" id="new-inv-number" placeholder="Например: 00001">
+      </div>
+      <div class="form-group">
+        <label>СЭС</label>
+        <select id="new-station"></select>
+      </div>
+      <div class="form-group">
+        <label>Место размещения</label>
+        <select id="new-location"></select>
+      </div>
+      <div class="form-group">
+        <label>Тип огнетушителя</label>
+        <select id="new-type"></select>
+      </div>
+      <div class="form-group">
+        <label>Дата последней перезарядки</label>
+        <input type="date" id="new-recharge-date">
+      </div>
+      <button class="btn btn-primary" onclick="saveNewExtinguisher()">Сохранить</button>
+      <button class="btn btn-secondary" onclick="closeModal('modal-add')" style="margin-top: 8px; width: 100%;">Отмена</button>
+    </div>
+  </div>
+
+  <!-- Модальное окно: проверка -->
+  <div class="modal" id="modal-inspection">
+    <div class="modal-content" id="modal-inspection-content"></div>
+  </div>
+
+</body>
+
+<!-- Справочники -->
+<script src="data.js"></script>
+<!-- Логика приложения -->
+<script src="app.js"></script>
+<!-- Service Worker -->
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js');
+  }
+</script>
+</html>
