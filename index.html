@@ -6,19 +6,14 @@
   <meta name="theme-color" content="#d32f2f">
   <title>Учёт огнетушителей — СЭС</title>
   
-  <!-- PWA manifest -->
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
-  
-  <!-- Стили -->
   <link rel="stylesheet" href="style.css">
   
-  <!-- Библиотека для сканирования QR (подгружается с CDN) -->
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
 <body>
 
-  <!-- Шапка -->
   <div class="header">
     <h1>🧯 Учёт огнетушителей</h1>
     <div class="subtitle" id="user-info">Система контроля ПБ на СЭС</div>
@@ -26,11 +21,11 @@
 
   <div class="container">
 
-    <!-- Навигация -->
     <div class="nav">
       <button class="active" data-tab="dashboard">Дашборд</button>
       <button data-tab="stations">СЭС</button>
       <button data-tab="extinguishers">Огнетушители</button>
+      <button data-tab="journal">Журнал</button>
       <button data-tab="scan">Сканер</button>
     </div>
 
@@ -61,7 +56,7 @@
           📷 Сканировать огнетушитель
         </button>
         <button class="btn btn-secondary" onclick="exportData()" style="margin-top: 8px; width: 100%;">
-          📥 Экспорт данных (Excel)
+          📥 Экспорт данных (JSON)
         </button>
         <button class="btn btn-secondary" onclick="document.getElementById('import-file').click()" style="margin-top: 8px; width: 100%;">
           📤 Импорт данных
@@ -90,6 +85,66 @@
       <div id="extinguishers-list"></div>
     </div>
 
+    <!-- Вкладка: Журнал (НОВАЯ) -->
+    <div id="tab-journal" class="tab-content" style="display:none;">
+      <div class="card no-print">
+        <h3>📋 Журнал учёта первичных средств пожаротушения</h3>
+        <p style="color: #666; margin-bottom: 12px;">Форма по таблице А.2 ГОСТ Р 59641-2021</p>
+        
+        <div class="journal-controls">
+          <select id="journal-station-filter">
+            <option value="all">Все СЭС</option>
+          </select>
+          <button class="btn btn-info" onclick="printJournal()" style="width: auto; min-width: 120px;">
+            🖨 Печать
+          </button>
+          <button class="btn btn-success" onclick="exportJournalToExcel()" style="width: auto; min-width: 120px;">
+            📊 Excel
+          </button>
+        </div>
+      </div>
+
+      <!-- Титульный лист (виден только при печати) -->
+      <div class="journal-title-block">
+        <h1>ЖУРНАЛ<br>учёта первичных средств пожаротушения</h1>
+        <p style="margin-top: 20px;">(форма по таблице А.2 ГОСТ Р 59641-2021)</p>
+        <p style="margin-top: 30px;"><strong>Организация:</strong> <span id="print-org-name"></span></p>
+        <p><strong>Объект:</strong> <span id="print-station-name"></span></p>
+        <p><strong>Ответственный за ПБ:</strong> <span id="print-responsible"></span></p>
+        <p><strong>Дата начала ведения журнала:</strong> <span id="print-start-date"></span></p>
+      </div>
+
+      <!-- Таблица журнала -->
+      <div class="journal-table-wrapper">
+        <table class="journal-table" id="journal-table">
+          <thead>
+            <tr>
+              <th style="width: 40px;">№ п/п</th>
+              <th style="width: 180px;">Наименование объекта защиты<br>(здание, сооружение, помещение)</th>
+              <th style="width: 90px;">Марка (модель)<br>огнетушителя</th>
+              <th style="width: 100px;">Заводской<br>номер</th>
+              <th style="width: 100px;">Дата<br>изготовления<br>(год, месяц)</th>
+              <th style="width: 100px;">Дата<br>зарядки<br>(год, месяц)</th>
+              <th style="width: 100px;">Давление по<br>манометру,<br>МПа (масса<br>заряда, кг)</th>
+              <th style="width: 150px;">Место установки<br>(расположения)</th>
+              <th style="width: 100px;">Дата<br>последнего<br>осмотра</th>
+              <th style="width: 100px;">Дата<br>следующего<br>осмотра</th>
+              <th style="width: 120px;">Примечание</th>
+            </tr>
+          </thead>
+          <tbody id="journal-tbody">
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Подпись (видна только при печати) -->
+      <div class="journal-signature-block">
+        <p><strong>Журнал прошнурован, пронумерован и скреплён подписью ответственного лица.</strong></p>
+        <p style="margin-top: 40px;">Ответственный за пожарную безопасность: _________________ / <span id="print-sign-name"></span> /</p>
+        <p style="margin-top: 40px;">Дата: "___" _______________ 20___ г.</p>
+      </div>
+    </div>
+
     <!-- Вкладка: Сканер -->
     <div id="tab-scan" class="tab-content" style="display:none;">
       <div class="card">
@@ -111,7 +166,6 @@
 
   </div>
 
-  <!-- Индикатор онлайн/офлайн -->
   <div class="sync-status online" id="sync-status">● Онлайн</div>
 
   <!-- Модальное окно: карточка огнетушителя -->
@@ -119,29 +173,55 @@
     <div class="modal-content" id="modal-extinguisher-content"></div>
   </div>
 
-  <!-- Модальное окно: добавление огнетушителя -->
+  <!-- Модальное окно: добавление/редактирование огнетушителя -->
   <div class="modal" id="modal-add">
     <div class="modal-content">
-      <h2>Новый огнетушитель</h2>
+      <h2 id="modal-add-title">Новый огнетушитель</h2>
       <div class="form-group">
-        <label>Инвентарный номер</label>
+        <label>Инвентарный номер *</label>
         <input type="text" id="new-inv-number" placeholder="Например: 00001">
       </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Заводской номер</label>
+          <input type="text" id="new-serial-number" placeholder="По паспорту">
+        </div>
+        <div class="form-group">
+          <label>Тип огнетушителя *</label>
+          <select id="new-type"></select>
+        </div>
+      </div>
       <div class="form-group">
-        <label>СЭС</label>
+        <label>СЭС *</label>
         <select id="new-station"></select>
       </div>
       <div class="form-group">
-        <label>Место размещения</label>
+        <label>Место размещения *</label>
         <select id="new-location"></select>
       </div>
-      <div class="form-group">
-        <label>Тип огнетушителя</label>
-        <select id="new-type"></select>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Дата изготовления</label>
+          <input type="month" id="new-manufacture-date">
+        </div>
+        <div class="form-group">
+          <label>Дата последней зарядки</label>
+          <input type="month" id="new-recharge-date">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Давление (МПа) / Масса (кг)</label>
+          <input type="text" id="new-pressure" placeholder="Напр.: 1.2 МПа или 5 кг">
+        </div>
+        <div class="form-group">
+          <label>Дата следующего осмотра</label>
+          <input type="date" id="new-next-inspection">
+        </div>
       </div>
       <div class="form-group">
-        <label>Дата последней перезарядки</label>
-        <input type="date" id="new-recharge-date">
+        <label>Примечание</label>
+        <textarea id="new-comment" rows="2" placeholder="Дополнительная информация"></textarea>
       </div>
       <button class="btn btn-primary" onclick="saveNewExtinguisher()">Сохранить</button>
       <button class="btn btn-secondary" onclick="closeModal('modal-add')" style="margin-top: 8px; width: 100%;">Отмена</button>
@@ -155,11 +235,8 @@
 
 </body>
 
-<!-- Справочники -->
 <script src="data.js"></script>
-<!-- Логика приложения -->
 <script src="app.js"></script>
-<!-- Service Worker -->
 <script>
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js');
