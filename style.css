@@ -99,6 +99,7 @@ body {
 .badge-ok { background: #e8f5e9; color: #2e7d32; }
 .badge-warn { background: #fff3e0; color: #e65100; }
 .badge-danger { background: #ffebee; color: #c62828; }
+.badge-info { background: #e3f2fd; color: #1565c0; }
 
 .btn {
   display: inline-block;
@@ -118,6 +119,7 @@ body {
 .btn-secondary { background: #e0e0e0; color: #333; }
 .btn-success { background: #2e7d32; color: white; }
 .btn-info { background: #1976d2; color: white; }
+.btn-warning { background: #f57c00; color: white; }
 
 .form-group {
   margin-bottom: 16px;
@@ -251,7 +253,6 @@ body {
 }
 
 .list-item:active { background: #f5f5f5; }
-
 .list-item .main { flex: 1; }
 .list-item .title { font-weight: 600; font-size: 15px; margin-bottom: 2px; }
 .list-item .sub { font-size: 13px; color: #666; }
@@ -331,7 +332,9 @@ body {
 }
 
 .journal-title-block,
-.journal-signature-block {
+.journal-signature-block,
+.act-title-block,
+.act-signature-block {
   display: none;
 }
 
@@ -347,7 +350,7 @@ body {
   }
 }
 
-/* ===== СТИЛИ ДЛЯ QR-КОДА ===== */
+/* ===== QR-КОД ===== */
 .qr-container {
   display: flex;
   flex-direction: column;
@@ -420,14 +423,229 @@ body {
   font-size: 14px;
 }
 
-/* ===== СТИЛИ ПЕЧАТИ ===== */
+/* ===== ФОТО ===== */
+.photo-preview {
+  max-width: 100%;
+  max-height: 200px;
+  border-radius: 8px;
+  margin-top: 8px;
+  border: 1px solid #ddd;
+}
+
+.photo-upload-btn {
+  display: block;
+  padding: 12px;
+  background: #e3f2fd;
+  border: 2px dashed #1976d2;
+  border-radius: 8px;
+  text-align: center;
+  cursor: pointer;
+  color: #1976d2;
+  font-weight: 600;
+}
+
+.photo-upload-btn input {
+  display: none;
+}
+
+/* ===== УВЕДОМЛЕНИЯ ===== */
+.notification-banner {
+  background: #fff3e0;
+  border-left: 4px solid #f57c00;
+  padding: 12px 16px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.notification-banner.danger {
+  background: #ffebee;
+  border-left-color: #c62828;
+}
+
+.notification-banner.success {
+  background: #e8f5e9;
+  border-left-color: #2e7d32;
+}
+
+.notification-banner .icon {
+  font-size: 24px;
+}
+
+.notification-banner .text {
+  flex: 1;
+}
+
+.notification-banner .text strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.notification-banner .text small {
+  color: #666;
+}
+
+/* ===== АНАЛИТИКА ===== */
+.analytics-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 600px) {
+  .analytics-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.chart-card {
+  background: white;
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+
+.chart-card h4 {
+  font-size: 14px;
+  margin-bottom: 12px;
+  color: #333;
+}
+
+.chart-container {
+  position: relative;
+  height: 200px;
+}
+
+/* ===== АВТОРИЗАЦИЯ ===== */
+.login-screen {
+  position: fixed;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: linear-gradient(135deg, #d32f2f 0%, #b71c1c 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  padding: 16px;
+}
+
+.login-card {
+  background: white;
+  border-radius: 20px;
+  padding: 30px;
+  max-width: 400px;
+  width: 100%;
+  box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+}
+
+.login-card h1 {
+  color: #d32f2f;
+  text-align: center;
+  margin-bottom: 8px;
+  font-size: 24px;
+}
+
+.login-card .subtitle {
+  text-align: center;
+  color: #666;
+  margin-bottom: 24px;
+  font-size: 14px;
+}
+
+.role-selector {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.role-btn {
+  flex: 1;
+  padding: 12px;
+  border: 2px solid #ddd;
+  border-radius: 10px;
+  background: white;
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.2s;
+}
+
+.role-btn.active {
+  border-color: #d32f2f;
+  background: #ffebee;
+  color: #d32f2f;
+}
+
+.role-btn strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.role-btn small {
+  font-size: 11px;
+  color: #666;
+}
+
+.pin-input {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 20px 0;
+}
+
+.pin-input input {
+  width: 50px;
+  height: 60px;
+  text-align: center;
+  font-size: 24px;
+  font-weight: 700;
+  border: 2px solid #ddd;
+  border-radius: 10px;
+}
+
+.pin-input input:focus {
+  border-color: #d32f2f;
+  outline: none;
+}
+
+.login-error {
+  color: #c62828;
+  text-align: center;
+  font-size: 14px;
+  margin-bottom: 12px;
+  min-height: 20px;
+}
+
+/* ===== АКТ ИНВЕНТАРИЗАЦИИ ===== */
+.act-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin: 20px 0;
+}
+
+.act-table th,
+.act-table td {
+  border: 1px solid #333;
+  padding: 6px 4px;
+  text-align: center;
+}
+
+.act-table th {
+  background: #f5f5f5;
+  font-weight: 600;
+}
+
+/* ===== ПЕЧАТЬ ===== */
 @media print {
   body {
     background: white;
     font-size: 11px;
   }
   
-  .header, .nav, .sync-status, .no-print, .btn {
+  .header, .nav, .sync-status, .no-print, .btn, .modal, .login-screen {
     display: none !important;
   }
   
@@ -436,43 +654,27 @@ body {
     padding: 0;
   }
   
-  .journal-table {
+  .journal-table, .act-table {
     font-size: 10px;
     min-width: auto;
   }
   
-  .journal-table th,
-  .journal-table td {
+  .journal-table th, .journal-table td,
+  .act-table th, .act-table td {
     padding: 4px 3px;
     border: 1px solid #000;
   }
   
-  .journal-title-block {
+  .journal-title-block, .journal-signature-block,
+  .act-title-block, .act-signature-block {
     display: block !important;
     text-align: center;
-    margin-bottom: 20px;
     padding: 20px;
   }
   
-  .journal-title-block h1 {
+  .journal-title-block h1, .act-title-block h1 {
     font-size: 18px;
     margin-bottom: 10px;
-  }
-  
-  .journal-title-block p {
-    font-size: 12px;
-    margin-bottom: 5px;
-  }
-  
-  .journal-signature-block {
-    display: block !important;
-    margin-top: 40px;
-    padding: 20px;
-  }
-  
-  .journal-signature-block p {
-    margin-bottom: 30px;
-    font-size: 12px;
   }
   
   .modal.active {
@@ -493,11 +695,11 @@ body {
     gap: 10px;
   }
   
-  .qr-card {
+  .qr-card, .qr-code-box {
     border: 1px solid #000;
   }
   
-  .qr-code-box {
-    border: 1px solid #000;
+  .chart-card {
+    page-break-inside: avoid;
   }
 }
