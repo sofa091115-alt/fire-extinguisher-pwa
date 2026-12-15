@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fire-ext-v2';
+const CACHE_NAME = 'fire-ext-v3';
 const urlsToCache = [
   '/',
   '/index.html',
@@ -6,10 +6,10 @@ const urlsToCache = [
   '/app.js',
   '/data.js',
   '/manifest.json',
-  'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js'
+  'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
+  'https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js'
 ];
 
-// Установка — кешируем все файлы
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
@@ -17,7 +17,6 @@ self.addEventListener('install', (event) => {
   );
 });
 
-// Активация — удаляем старые кеши
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
@@ -30,7 +29,6 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Обработка запросов — сначала из кеша, потом из сети
 self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.match(event.request)
