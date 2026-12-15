@@ -1,4 +1,3 @@
-/* Базовые стили — крупные элементы для работы в перчатках */
 * {
   box-sizing: border-box;
   margin: 0;
@@ -13,7 +12,6 @@ body {
   line-height: 1.5;
 }
 
-/* Шапка */
 .header {
   background: #d32f2f;
   color: white;
@@ -34,25 +32,26 @@ body {
   opacity: 0.9;
 }
 
-/* Контейнер */
 .container {
-  max-width: 800px;
+  max-width: 1200px;
   margin: 0 auto;
   padding: 16px;
 }
 
-/* Навигация (вкладки) */
 .nav {
   display: flex;
+  flex-wrap: wrap;
   background: white;
   border-radius: 12px;
   padding: 4px;
   margin-bottom: 16px;
   box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  gap: 4px;
 }
 
 .nav button {
   flex: 1;
+  min-width: 120px;
   padding: 12px;
   border: none;
   background: transparent;
@@ -69,7 +68,6 @@ body {
   color: white;
 }
 
-/* Карточки */
 .card {
   background: white;
   border-radius: 12px;
@@ -90,7 +88,6 @@ body {
   margin-bottom: 4px;
 }
 
-/* Статус-бейджи */
 .badge {
   display: inline-block;
   padding: 4px 10px;
@@ -103,7 +100,6 @@ body {
 .badge-warn { background: #fff3e0; color: #e65100; }
 .badge-danger { background: #ffebee; color: #c62828; }
 
-/* Кнопки */
 .btn {
   display: inline-block;
   padding: 14px 20px;
@@ -117,25 +113,12 @@ body {
   min-height: 48px;
 }
 
-.btn-primary {
-  background: #d32f2f;
-  color: white;
-  width: 100%;
-}
-
+.btn-primary { background: #d32f2f; color: white; width: 100%; }
 .btn-primary:active { background: #b71c1c; }
+.btn-secondary { background: #e0e0e0; color: #333; }
+.btn-success { background: #2e7d32; color: white; }
+.btn-info { background: #1976d2; color: white; }
 
-.btn-secondary {
-  background: #e0e0e0;
-  color: #333;
-}
-
-.btn-success {
-  background: #2e7d32;
-  color: white;
-}
-
-/* Формы */
 .form-group {
   margin-bottom: 16px;
 }
@@ -159,7 +142,6 @@ body {
   background: white;
 }
 
-/* Чек-боксы */
 .checkbox-group {
   display: flex;
   align-items: center;
@@ -176,7 +158,6 @@ body {
   margin-right: 12px;
 }
 
-/* KPI-карточки */
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -209,7 +190,6 @@ body {
 .kpi-card.warn .value { color: #e65100; }
 .kpi-card.danger .value { color: #c62828; }
 
-/* Поиск */
 .search-box {
   width: 100%;
   padding: 12px 16px;
@@ -220,14 +200,12 @@ body {
   background: white;
 }
 
-/* Сканер QR */
 #qr-reader {
   width: 100%;
   border-radius: 12px;
   overflow: hidden;
 }
 
-/* Модальное окно */
 .modal {
   display: none;
   position: fixed;
@@ -245,10 +223,14 @@ body {
   background: white;
   border-radius: 16px;
   padding: 20px;
-  max-width: 500px;
+  max-width: 600px;
   width: 100%;
   max-height: 90vh;
   overflow-y: auto;
+}
+
+.modal-content.large {
+  max-width: 95vw;
 }
 
 .modal-content h2 {
@@ -256,7 +238,6 @@ body {
   margin-bottom: 16px;
 }
 
-/* Список элементов */
 .list-item {
   background: white;
   border-radius: 10px;
@@ -271,34 +252,18 @@ body {
 
 .list-item:active { background: #f5f5f5; }
 
-.list-item .main {
-  flex: 1;
-}
+.list-item .main { flex: 1; }
+.list-item .title { font-weight: 600; font-size: 15px; margin-bottom: 2px; }
+.list-item .sub { font-size: 13px; color: #666; }
 
-.list-item .title {
-  font-weight: 600;
-  font-size: 15px;
-  margin-bottom: 2px;
-}
-
-.list-item .sub {
-  font-size: 13px;
-  color: #666;
-}
-
-/* Пустое состояние */
 .empty {
   text-align: center;
   padding: 40px 20px;
   color: #999;
 }
 
-.empty-icon {
-  font-size: 48px;
-  margin-bottom: 12px;
-}
+.empty-icon { font-size: 48px; margin-bottom: 12px; }
 
-/* Статус синхронизации */
 .sync-status {
   position: fixed;
   bottom: 16px;
@@ -314,3 +279,141 @@ body {
 
 .sync-status.online { color: #2e7d32; }
 .sync-status.offline { color: #c62828; }
+
+/* ===== СТИЛИ ЖУРНАЛА (таблица по ГОСТ) ===== */
+.journal-controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.journal-controls select {
+  flex: 1;
+  min-width: 200px;
+  padding: 12px;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+  font-size: 15px;
+  background: white;
+}
+
+.journal-table-wrapper {
+  overflow-x: auto;
+  background: white;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+}
+
+.journal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  min-width: 1200px;
+}
+
+.journal-table th,
+.journal-table td {
+  border: 1px solid #333;
+  padding: 8px 6px;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.journal-table th {
+  background: #d32f2f;
+  color: white;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.journal-table tbody tr:nth-child(even) {
+  background: #f9f9f9;
+}
+
+.journal-table td.editable {
+  cursor: pointer;
+  background: #fffde7;
+}
+
+.journal-table td.editable:hover {
+  background: #fff9c4;
+}
+
+/* ===== СТИЛИ ПЕЧАТИ ===== */
+@media print {
+  body {
+    background: white;
+    font-size: 11px;
+  }
+  
+  .header, .nav, .sync-status, .journal-controls, .btn, .no-print {
+    display: none !important;
+  }
+  
+  .container {
+    max-width: 100%;
+    padding: 0;
+  }
+  
+  .journal-table {
+    font-size: 10px;
+    min-width: auto;
+  }
+  
+  .journal-table th,
+  .journal-table td {
+    padding: 4px 3px;
+    border: 1px solid #000;
+  }
+  
+  .journal-title-block {
+    display: block !important;
+    text-align: center;
+    margin-bottom: 20px;
+    padding: 20px;
+  }
+  
+  .journal-title-block h1 {
+    font-size: 18px;
+    margin-bottom: 10px;
+  }
+  
+  .journal-title-block p {
+    font-size: 12px;
+    margin-bottom: 5px;
+  }
+  
+  .journal-signature-block {
+    display: block !important;
+    margin-top: 40px;
+    padding: 20px;
+  }
+  
+  .journal-signature-block p {
+    margin-bottom: 30px;
+    font-size: 12px;
+  }
+  
+  .page-break {
+    page-break-before: always;
+  }
+}
+
+.journal-title-block,
+.journal-signature-block {
+  display: none;
+}
+
+/* Двухколоночная форма для модалок */
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 600px) {
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+}
