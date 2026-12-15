@@ -1,11 +1,12 @@
 // ============================================================
-// БАЗА ДАННЫХ (IndexedDB) — локальное хранилище
+// БАЗА ДАННЫХ (IndexedDB)
 // ============================================================
 let db;
+let editingExtinguisherId = null; // ID редактируемого огнетушителя
 
 function openDB() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("FireExtDB", 1);
+    const request = indexedDB.open("FireExtDB", 2); // Версия 2 — добавлены новые поля
     
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -16,24 +17,41 @@ function openDB() {
     request.onupgradeneeded = (event) => {
       const database = event.target.result;
       
-      // Таблица огнетушителей
       if (!database.objectStoreNames.contains("extinguishers")) {
         const extStore = database.createObjectStore("extinguishers", { keyPath: "id" });
         extStore.createIndex("inventoryNumber", "inventoryNumber", { unique: true });
         extStore.createIndex("stationId", "stationId");
       }
       
-      // Таблица проверок
       if (!database.objectStoreNames.contains("inspections")) {
         const inspStore = database.createObjectStore("inspections", { keyPath: "id" });
         inspStore.createIndex("extinguisherId", "extinguisherId");
         inspStore.createIndex("date", "date");
       }
+      
+      // Миграция: если версия 1 -> 2, добавляем новые поля в существующие записи
+      if (event.oldVersion < 2) {
+        const extStore = event.target.transaction.objectStore("extinguishers");
+        extStore.openCursor().onsuccess = (e) => {
+          const cursor = e.target.result;
+          if (cursor) {
+            const data = cursor.value;
+            // Добавляем новые поля, если их нет
+            if (!data.serialNumber) data.serialNumber = '';
+            if (!data.manufactureDate) data.manufactureDate = '';
+            if (!data.pressure) data.pressure = '';
+            if (!data.lastInspectionDate) data.lastInspectionDate = '';
+            if (!data.nextInspectionDate) data.nextInspectionDate = '';
+            if (!data.comment) data.comment = '';
+            cursor.update(data);
+            cursor.continue();
+          }
+        };
+      }
     };
   });
 }
 
-// Универсальные функции для работы с БД
 function dbAdd(storeName, data) {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(storeName, "readwrite");
@@ -94,15 +112,14 @@ function switchTab(tabName) {
   document.getElementById(`tab-${tabName}`).style.display = 'block';
   document.querySelector(`.nav button[data-tab="${tabName}"]`).classList.add('active');
   
-  // Обновляем данные при переключении
   if (tabName === 'dashboard') updateDashboard();
   if (tabName === 'stations') renderStations();
   if (tabName === 'extinguishers') renderExtinguishers();
-  if (tabName === 'scan') {
-    // При входе на вкладку сканера — останавливаем сканер если был запущен
-  } else {
-    stopScanner();
+  if (tabName === 'journal') {
+    initJournalFilter();
+    renderJournal();
   }
+  if (tabName !== 'scan') stopScanner();
 }
 
 document.querySelectorAll('.nav button').forEach(btn => {
@@ -133,7 +150,6 @@ async function updateDashboard() {
   document.getElementById('kpi-warn').textContent = warnCount;
   document.getElementById('kpi-danger').textContent = dangerCount;
   
-  // Последние 5 проверок
   const recent = inspections
     .sort((a, b) => new Date(b.date) - new Date(a.date))
     .slice(0, 5);
@@ -142,21 +158,6 @@ async function updateDashboard() {
   if (recent.length === 0) {
     recentEl.innerHTML = '<div class="empty"><div class="empty-icon">📋</div>Проверок пока нет</div>';
   } else {
-    recentEl.innerHTML = recent.map(async insp => {
-      const ext = await dbGet("extinguishers", insp.extinguisherId);
-      const station = STATIONS.find(s => s.id === ext?.stationId);
-      return `
-        <div class="list-item">
-          <div class="main">
-            <div class="title">${ext?.typeName || '—'} (инв. № ${ext?.inventoryNumber || '—'})</div>
-            <div class="sub">${station?.name || '—'} • ${new Date(insp.date).toLocaleDateString('ru-RU')}</div>
-          </div>
-          <span class="badge badge-ok">${insp.status === 'ok' ? 'Норма' : 'Дефект'}</span>
-        </div>
-      `;
-    }).join('');
-    
-    // Так как мы используем async внутри map, нужно перерендерить
     const items = await Promise.all(recent.map(async insp => {
       const ext = await dbGet("extinguishers", insp.extinguisherId);
       const station = STATIONS.find(s => s.id === ext?.stationId);
@@ -221,7 +222,6 @@ async function showStationDetail(stationId) {
   const extinguishers = await dbGetAll("extinguishers");
   const stationExtinguishers = extinguishers.filter(e => e.stationId === stationId);
   
-  // Группируем по местам
   const byLocation = {};
   stationExtinguishers.forEach(ext => {
     if (!byLocation[ext.location]) byLocation[ext.location] = [];
@@ -320,6 +320,9 @@ async function showExtinguisherCard(extId) {
     ? `<span class="badge badge-warn">Скоро ТО: ${daysLeft} дн.</span>`
     : `<span class="badge badge-ok">В норме: ${daysLeft} дн.</span>`;
   
+  const formatDate = (d) => d ? new Date(d).toLocaleDateString('ru-RU') : '—';
+  const formatMonth = (m) => m ? m : '—';
+  
   let html = `
     <h2>${ext.typeName}</h2>
     <p style="color: #666; margin-bottom: 12px;">Инв. № ${ext.inventoryNumber} ${statusBadge}</p>
@@ -328,11 +331,19 @@ async function showExtinguisherCard(extId) {
       <p><strong>СЭС:</strong> ${station?.name || '—'}</p>
       <p><strong>Место:</strong> ${ext.location}</p>
       <p><strong>Ответственный:</strong> ${station?.responsible || '—'}</p>
-      <p><strong>Последняя перезарядка:</strong> ${new Date(ext.lastRechargeDate).toLocaleDateString('ru-RU')}</p>
-      <p><strong>Следующая перезарядка:</strong> ${new Date(ext.nextRechargeDate).toLocaleDateString('ru-RU')}</p>
+      <p><strong>Заводской номер:</strong> ${ext.serialNumber || '—'}</p>
+      <p><strong>Дата изготовления:</strong> ${formatMonth(ext.manufactureDate)}</p>
+      <p><strong>Дата последней зарядки:</strong> ${formatMonth(ext.lastRechargeDate)}</p>
+      <p><strong>Следующая зарядка:</strong> ${formatDate(ext.nextRechargeDate)}</p>
+      <p><strong>Давление/масса:</strong> ${ext.pressure || '—'}</p>
+      <p><strong>Следующий осмотр:</strong> ${formatDate(ext.nextInspectionDate)}</p>
+      ${ext.comment ? `<p><strong>Примечание:</strong> ${ext.comment}</p>` : ''}
     </div>
     
-    <button class="btn btn-success" onclick="showInspectionForm('${ext.id}')" style="margin-top: 12px; width: 100%;">
+    <button class="btn btn-info" onclick="editExtinguisher('${ext.id}')" style="margin-top: 12px; width: 100%;">
+      ✏️ Редактировать
+    </button>
+    <button class="btn btn-success" onclick="showInspectionForm('${ext.id}')" style="margin-top: 8px; width: 100%;">
       ✓ Провести проверку
     </button>
     
@@ -361,6 +372,42 @@ async function showExtinguisherCard(extId) {
   
   document.getElementById('modal-extinguisher-content').innerHTML = html;
   document.getElementById('modal-extinguisher').classList.add('active');
+}
+
+// ============================================================
+// РЕДАКТИРОВАНИЕ ОГНЕТУШИТЕЛЯ (НОВОЕ)
+// ============================================================
+async function editExtinguisher(extId) {
+  const ext = await dbGet("extinguishers", extId);
+  if (!ext) return;
+  
+  editingExtinguisherId = extId;
+  
+  // Заполняем выпадающие списки
+  const stationSelect = document.getElementById('new-station');
+  stationSelect.innerHTML = STATIONS.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+  
+  const locationSelect = document.getElementById('new-location');
+  locationSelect.innerHTML = LOCATIONS.map(l => `<option value="${l}">${l}</option>`).join('');
+  
+  const typeSelect = document.getElementById('new-type');
+  typeSelect.innerHTML = EXTINGUISHER_TYPES.map(t => `<option value="${t.id}">${t.name} (${t.category})</option>`).join('');
+  
+  // Заполняем поля данными
+  document.getElementById('new-inv-number').value = ext.inventoryNumber || '';
+  document.getElementById('new-serial-number').value = ext.serialNumber || '';
+  document.getElementById('new-type').value = ext.typeId;
+  document.getElementById('new-station').value = ext.stationId;
+  document.getElementById('new-location').value = ext.location;
+  document.getElementById('new-manufacture-date').value = ext.manufactureDate || '';
+  document.getElementById('new-recharge-date').value = ext.lastRechargeDate || '';
+  document.getElementById('new-pressure').value = ext.pressure || '';
+  document.getElementById('new-next-inspection').value = ext.nextInspectionDate ? ext.nextInspectionDate.split('T')[0] : '';
+  document.getElementById('new-comment').value = ext.comment || '';
+  
+  document.getElementById('modal-add-title').textContent = 'Редактировать огнетушитель';
+  document.getElementById('modal-add').classList.add('active');
+  closeModal('modal-extinguisher');
 }
 
 // ============================================================
@@ -422,17 +469,30 @@ async function saveInspection(extId) {
   };
   
   await dbAdd("inspections", inspection);
+  
+  // Обновляем дату последнего осмотра в карточке огнетушителя
+  const ext = await dbGet("extinguishers", extId);
+  if (ext) {
+    ext.lastInspectionDate = new Date().toISOString().split('T')[0];
+    // Следующий осмотр — через 3 месяца (квартальный)
+    const nextDate = new Date();
+    nextDate.setMonth(nextDate.getMonth() + 3);
+    ext.nextInspectionDate = nextDate.toISOString().split('T')[0];
+    await dbUpdate("extinguishers", ext);
+  }
+  
   closeModal('modal-inspection');
   closeModal('modal-extinguisher');
-  alert('✓ Проверка сохранена');
+  alert('✓ Проверка сохранена. Дата следующего осмотра установлена через 3 месяца.');
   updateDashboard();
 }
 
 // ============================================================
-// ДОБАВЛЕНИЕ ОГНЕТУШИТЕЛЯ
+// ДОБАВЛЕНИЕ/СОХРАНЕНИЕ ОГНЕТУШИТЕЛЯ
 // ============================================================
 function showAddExtinguisherModal() {
-  // Заполняем выпадающие списки
+  editingExtinguisherId = null;
+  
   const stationSelect = document.getElementById('new-station');
   stationSelect.innerHTML = STATIONS.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
   
@@ -442,9 +502,16 @@ function showAddExtinguisherModal() {
   const typeSelect = document.getElementById('new-type');
   typeSelect.innerHTML = EXTINGUISHER_TYPES.map(t => `<option value="${t.id}">${t.name} (${t.category})</option>`).join('');
   
-  // По умолчанию — сегодняшняя дата
-  document.getElementById('new-recharge-date').value = new Date().toISOString().split('T')[0];
+  // Очистка полей
+  document.getElementById('new-inv-number').value = '';
+  document.getElementById('new-serial-number').value = '';
+  document.getElementById('new-manufacture-date').value = '';
+  document.getElementById('new-recharge-date').value = new Date().toISOString().slice(0, 7);
+  document.getElementById('new-pressure').value = '';
+  document.getElementById('new-next-inspection').value = '';
+  document.getElementById('new-comment').value = '';
   
+  document.getElementById('modal-add-title').textContent = 'Новый огнетушитель';
   document.getElementById('modal-add').classList.add('active');
 }
 
@@ -462,29 +529,40 @@ async function saveNewExtinguisher() {
   
   const type = EXTINGUISHER_TYPES.find(t => t.id === typeId);
   
-  // Рассчитываем следующую перезарядку (5 лет для ОП, 5 лет для ОУ по умолчанию)
-  const lastDate = new Date(lastRechargeDate);
-  const nextDate = new Date(lastDate);
+  // Рассчитываем следующую перезарядку (5 лет)
+  const nextDate = lastRechargeDate ? new Date(lastRechargeDate + '-01') : new Date();
   nextDate.setFullYear(nextDate.getFullYear() + 5);
+  const nextRechargeDate = nextDate.toISOString().slice(0, 7) + '-01';
   
   const extinguisher = {
-    id: 'ext_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+    id: editingExtinguisherId || ('ext_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5)),
     inventoryNumber: invNumber,
+    serialNumber: document.getElementById('new-serial-number').value.trim(),
     stationId,
     location,
     typeId,
     typeName: type.name,
     category: type.category,
-    lastRechargeDate: lastDate.toISOString(),
-    nextRechargeDate: nextDate.toISOString(),
-    createdAt: new Date().toISOString()
+    manufactureDate: document.getElementById('new-manufacture-date').value,
+    lastRechargeDate: lastRechargeDate ? lastRechargeDate + '-01' : new Date().toISOString(),
+    nextRechargeDate,
+    pressure: document.getElementById('new-pressure').value.trim(),
+    nextInspectionDate: document.getElementById('new-next-inspection').value,
+    lastInspectionDate: '',
+    comment: document.getElementById('new-comment').value.trim(),
+    createdAt: editingExtinguisherId ? undefined : new Date().toISOString()
   };
   
   try {
-    await dbAdd("extinguishers", extinguisher);
+    if (editingExtinguisherId) {
+      await dbUpdate("extinguishers", extinguisher);
+      alert('✓ Огнетушитель обновлён');
+      editingExtinguisherId = null;
+    } else {
+      await dbAdd("extinguishers", extinguisher);
+      alert('✓ Огнетушитель добавлен');
+    }
     closeModal('modal-add');
-    document.getElementById('new-inv-number').value = '';
-    alert('✓ Огнетушитель добавлен');
     renderExtinguishers();
     updateDashboard();
   } catch (e) {
@@ -497,7 +575,6 @@ async function deleteExtinguisher(extId) {
   
   await dbDelete("extinguishers", extId);
   
-  // Удаляем связанные проверки
   const inspections = await dbGetAll("inspections");
   for (const insp of inspections.filter(i => i.extinguisherId === extId)) {
     await dbDelete("inspections", insp.id);
@@ -506,6 +583,159 @@ async function deleteExtinguisher(extId) {
   closeModal('modal-extinguisher');
   renderExtinguishers();
   updateDashboard();
+}
+
+// ============================================================
+// ЖУРНАЛ ПО ГОСТ Р 59641-2021 (НОВОЕ)
+// ============================================================
+async function initJournalFilter() {
+  const select = document.getElementById('journal-station-filter');
+  const currentValue = select.value;
+  
+  select.innerHTML = '<option value="all">Все СЭС</option>';
+  STATIONS.forEach(s => {
+    select.innerHTML += `<option value="${s.id}">${s.name}</option>`;
+  });
+  
+  if (currentValue) select.value = currentValue;
+  
+  select.onchange = () => renderJournal();
+}
+
+async function renderJournal() {
+  const extinguishers = await dbGetAll("extinguishers");
+  const filterValue = document.getElementById('journal-station-filter').value;
+  
+  let filtered = extinguishers;
+  if (filterValue !== 'all') {
+    filtered = extinguishers.filter(e => e.stationId === parseInt(filterValue));
+  }
+  
+  // Сортировка по СЭС и месту
+  filtered.sort((a, b) => {
+    if (a.stationId !== b.stationId) return a.stationId - b.stationId;
+    return a.location.localeCompare(b.location, 'ru');
+  });
+  
+  const tbody = document.getElementById('journal-tbody');
+  
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="11" style="text-align: center; padding: 40px; color: #999;">Нет данных для отображения. Добавьте огнетушители во вкладке "Огнетушители".</td></tr>';
+    return;
+  }
+  
+  const formatMonth = (m) => {
+    if (!m) return '—';
+    const [year, month] = m.split('-');
+    return `${month}.${year}`;
+  };
+  
+  const formatDate = (d) => {
+    if (!d) return '—';
+    const date = new Date(d);
+    return date.toLocaleDateString('ru-RU');
+  };
+  
+  let rowNum = 1;
+  tbody.innerHTML = filtered.map(ext => {
+    const station = STATIONS.find(s => s.id === ext.stationId);
+    const type = EXTINGUISHER_TYPES.find(t => t.id === ext.typeId);
+    const charge = type ? type.charge : '';
+    
+    const pressureDisplay = ext.pressure || charge;
+    
+    const row = `
+      <tr>
+        <td>${rowNum++}</td>
+        <td>${station?.name || '—'}</td>
+        <td>${ext.typeName}</td>
+        <td>${ext.serialNumber || '—'}</td>
+        <td>${formatMonth(ext.manufactureDate)}</td>
+        <td>${formatMonth(ext.lastRechargeDate)}</td>
+        <td>${pressureDisplay}</td>
+        <td>${ext.location}</td>
+        <td>${formatDate(ext.lastInspectionDate)}</td>
+        <td>${formatDate(ext.nextInspectionDate)}</td>
+        <td>${ext.comment || '—'}</td>
+      </tr>
+    `;
+    return row;
+  }).join('');
+  
+  // Заполняем титульный лист для печати
+  const selectedStation = filterValue !== 'all' ? STATIONS.find(s => s.id === parseInt(filterValue)) : null;
+  document.getElementById('print-org-name').textContent = ORGANIZATION.fullName;
+  document.getElementById('print-station-name').textContent = selectedStation ? selectedStation.name : 'Все объекты';
+  document.getElementById('print-responsible').textContent = selectedStation ? selectedStation.responsible : ORGANIZATION.responsibleName;
+  document.getElementById('print-start-date').textContent = new Date().toLocaleDateString('ru-RU');
+  document.getElementById('print-sign-name').textContent = ORGANIZATION.responsibleName;
+}
+
+function printJournal() {
+  window.print();
+}
+
+async function exportJournalToExcel() {
+  const extinguishers = await dbGetAll("extinguishers");
+  const filterValue = document.getElementById('journal-station-filter').value;
+  
+  let filtered = extinguishers;
+  if (filterValue !== 'all') {
+    filtered = extinguishers.filter(e => e.stationId === parseInt(filterValue));
+  }
+  
+  filtered.sort((a, b) => {
+    if (a.stationId !== b.stationId) return a.stationId - b.stationId;
+    return a.location.localeCompare(b.location, 'ru');
+  });
+  
+  const formatMonth = (m) => {
+    if (!m) return '';
+    const [year, month] = m.split('-');
+    return `${month}.${year}`;
+  };
+  
+  const formatDate = (d) => {
+    if (!d) return '';
+    return new Date(d).toLocaleDateString('ru-RU');
+  };
+  
+  // Формируем CSV с BOM для корректного отображения в Excel
+  let csv = '\uFEFF'; // BOM для UTF-8
+  csv += '№ п/п;Наименование объекта защиты;Марка (модель) огнетушителя;Заводской номер;Дата изготовления (год, месяц);Дата зарядки (год, месяц);Давление по манометру, МПа (масса заряда, кг);Место установки (расположения);Дата последнего осмотра;Дата следующего осмотра;Примечание\n';
+  
+  let rowNum = 1;
+  filtered.forEach(ext => {
+    const station = STATIONS.find(s => s.id === ext.stationId);
+    const type = EXTINGUISHER_TYPES.find(t => t.id === ext.typeId);
+    const charge = type ? type.charge : '';
+    const pressureDisplay = ext.pressure || charge;
+    
+    csv += `${rowNum++};`;
+    csv += `${station?.name || ''};`;
+    csv += `${ext.typeName};`;
+    csv += `${ext.serialNumber || ''};`;
+    csv += `${formatMonth(ext.manufactureDate)};`;
+    csv += `${formatMonth(ext.lastRechargeDate)};`;
+    csv += `${pressureDisplay};`;
+    csv += `${ext.location};`;
+    csv += `${formatDate(ext.lastInspectionDate)};`;
+    csv += `${formatDate(ext.nextInspectionDate)};`;
+    csv += `${ext.comment || ''}\n`;
+  });
+  
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  const fileName = filterValue !== 'all' 
+    ? `Журнал_огнетушителей_${STATIONS.find(s => s.id === parseInt(filterValue))?.name || 'СЭС'}_${new Date().toISOString().split('T')[0]}.csv`
+    : `Журнал_огнетушителей_все_объекты_${new Date().toISOString().split('T')[0]}.csv`;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+  
+  alert('✓ Журнал экспортирован в формате CSV. Откройте файл в Excel.');
 }
 
 // ============================================================
@@ -550,21 +780,15 @@ async function stopScanner() {
 }
 
 function onScanSuccess(decodedText) {
-  // Останавливаем сканер после успешного считывания
   stopScanner();
-  
-  // Ищем огнетушитель по QR (в QR может быть инвентарный номер или ID)
   findByQR(decodedText);
 }
 
-function onScanFailure(error) {
-  // Игнорируем ошибки — это нормальный процесс сканирования
-}
+function onScanFailure(error) {}
 
 async function findByQR(qrData) {
   const extinguishers = await dbGetAll("extinguishers");
   
-  // Ищем по инвентарному номеру или ID
   let found = extinguishers.find(e => 
     e.inventoryNumber === qrData || 
     e.id === qrData ||
@@ -603,46 +827,21 @@ async function exportData() {
   const inspections = await dbGetAll("inspections");
   
   const data = {
-    version: 1,
+    version: 2,
     exportDate: new Date().toISOString(),
     extinguishers,
     inspections
   };
   
-  // Экспорт в JSON (для импорта в другое устройство)
   const jsonBlob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  downloadBlob(jsonBlob, `fire-ext-data-${new Date().toISOString().split('T')[0]}.json`);
-  
-  // Экспорт в CSV (для Excel)
-  const csv = generateCSV(extinguishers, inspections);
-  const csvBlob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  downloadBlob(csvBlob, `fire-ext-report-${new Date().toISOString().split('T')[0]}.csv`);
-  
-  alert('✓ Данные экспортированы (JSON + CSV для Excel)');
-}
-
-function downloadBlob(blob, filename) {
-  const url = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(jsonBlob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = `fire-ext-data-${new Date().toISOString().split('T')[0]}.json`;
   a.click();
   URL.revokeObjectURL(url);
-}
-
-function generateCSV(extinguishers, inspections) {
-  let csv = 'Инв. номер;Тип;СЭС;Место;Последняя перезарядка;Следующая перезарядка;Статус;Всего проверок\n';
   
-  extinguishers.forEach(ext => {
-    const station = STATIONS.find(s => s.id === ext.stationId);
-    const extInspections = inspections.filter(i => i.extinguisherId === ext.id);
-    const daysLeft = Math.ceil((new Date(ext.nextRechargeDate) - new Date()) / (1000*60*60*24));
-    const status = daysLeft < 0 ? 'Просрочено' : daysLeft < 30 ? 'Скоро ТО' : 'Норма';
-    
-    csv += `${ext.inventoryNumber};${ext.typeName};${station?.name || ''};${ext.location};${new Date(ext.lastRechargeDate).toLocaleDateString('ru-RU')};${new Date(ext.nextRechargeDate).toLocaleDateString('ru-RU')};${status};${extInspections.length}\n`;
-  });
-  
-  return csv;
+  alert('✓ Данные экспортированы в JSON');
 }
 
 async function importData(event) {
@@ -654,14 +853,12 @@ async function importData(event) {
   const text = await file.text();
   const data = JSON.parse(text);
   
-  // Очищаем БД
   const oldExt = await dbGetAll("extinguishers");
   for (const e of oldExt) await dbDelete("extinguishers", e.id);
   
   const oldInsp = await dbGetAll("inspections");
   for (const i of oldInsp) await dbDelete("inspections", i.id);
   
-  // Импортируем
   for (const ext of data.extinguishers) await dbAdd("extinguishers", ext);
   for (const insp of data.inspections) await dbAdd("inspections", insp);
   
@@ -678,7 +875,6 @@ function closeModal(modalId) {
   document.getElementById(modalId).classList.remove('active');
 }
 
-// Закрытие по клику на фон
 document.querySelectorAll('.modal').forEach(modal => {
   modal.addEventListener('click', (e) => {
     if (e.target === modal) modal.classList.remove('active');
@@ -710,11 +906,10 @@ async function initApp() {
   updateOnlineStatus();
   updateDashboard();
   
-  // Приветствие при первом запуске
   const extinguishers = await dbGetAll("extinguishers");
   if (extinguishers.length === 0) {
     setTimeout(() => {
-      alert('Добро пожаловать!\n\nПриложение готово к работе.\n\nЧтобы начать:\n1. Перейдите на вкладку "Огнетушители"\n2. Нажмите "+ Добавить огнетушитель"\n3. Заполните данные по вашим огнетушителям\n\nСовет: для быстрого ввода используйте вкладку "Сканер" — можно сканировать QR-коды или вводить инвентарные номера вручную.');
+      alert('Добро пожаловать!\n\nПриложение готово к работе.\n\nЧтобы начать:\n1. Перейдите на вкладку "Огнетушители"\n2. Нажмите "+ Добавить огнетушитель"\n3. Заполните данные по вашим огнетушителям\n\nНовая функция: вкладка "Журнал" формирует журнал учёта по форме ГОСТ Р 59641-2021.');
     }, 500);
   }
 }
