@@ -51,11 +51,11 @@ body {
 
 .nav button {
   flex: 1;
-  min-width: 120px;
-  padding: 12px;
+  min-width: 100px;
+  padding: 10px 8px;
   border: none;
   background: transparent;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   color: #666;
   cursor: pointer;
@@ -280,7 +280,6 @@ body {
 .sync-status.online { color: #2e7d32; }
 .sync-status.offline { color: #c62828; }
 
-/* ===== СТИЛИ ЖУРНАЛА (таблица по ГОСТ) ===== */
 .journal-controls {
   display: flex;
   gap: 8px;
@@ -331,13 +330,94 @@ body {
   background: #f9f9f9;
 }
 
-.journal-table td.editable {
-  cursor: pointer;
-  background: #fffde7;
+.journal-title-block,
+.journal-signature-block {
+  display: none;
 }
 
-.journal-table td.editable:hover {
-  background: #fff9c4;
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 600px) {
+  .form-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== СТИЛИ ДЛЯ QR-КОДА ===== */
+.qr-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20px;
+}
+
+.qr-code-box {
+  background: white;
+  padding: 20px;
+  border: 2px solid #333;
+  border-radius: 8px;
+  display: inline-block;
+  margin: 16px 0;
+}
+
+.qr-info {
+  font-size: 14px;
+  color: #333;
+  margin: 8px 0;
+}
+
+.qr-info strong {
+  font-size: 16px;
+  display: block;
+  margin-bottom: 4px;
+}
+
+.qr-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.qr-buttons .btn {
+  width: auto;
+  min-width: 140px;
+}
+
+.qr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+  padding: 16px;
+}
+
+.qr-card {
+  border: 1px dashed #999;
+  border-radius: 8px;
+  padding: 12px;
+  text-align: center;
+  background: white;
+  page-break-inside: avoid;
+}
+
+.qr-card .qr-code-box {
+  padding: 10px;
+  margin: 8px 0;
+  border: 1px solid #ddd;
+}
+
+.qr-card .qr-info {
+  font-size: 12px;
+  margin: 4px 0;
+}
+
+.qr-card .qr-info strong {
+  font-size: 14px;
 }
 
 /* ===== СТИЛИ ПЕЧАТИ ===== */
@@ -347,7 +427,7 @@ body {
     font-size: 11px;
   }
   
-  .header, .nav, .sync-status, .journal-controls, .btn, .no-print {
+  .header, .nav, .sync-status, .no-print, .btn {
     display: none !important;
   }
   
@@ -395,25 +475,29 @@ body {
     font-size: 12px;
   }
   
-  .page-break {
-    page-break-before: always;
+  .modal.active {
+    display: block !important;
+    position: static !important;
+    background: white !important;
+    padding: 0 !important;
   }
-}
-
-.journal-title-block,
-.journal-signature-block {
-  display: none;
-}
-
-/* Двухколоночная форма для модалок */
-.form-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-}
-
-@media (max-width: 600px) {
-  .form-row {
-    grid-template-columns: 1fr;
+  
+  .modal-content {
+    max-width: 100% !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+  
+  .qr-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  
+  .qr-card {
+    border: 1px solid #000;
+  }
+  
+  .qr-code-box {
+    border: 1px solid #000;
   }
 }
