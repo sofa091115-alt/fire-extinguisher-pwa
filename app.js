@@ -1,12 +1,131 @@
 // ============================================================
-// БАЗА ДАННЫХ (IndexedDB)
+// ГЛОБАЛЬНЫЕ ПЕРЕМЕННЫЕ
 // ============================================================
 let db;
 let editingExtinguisherId = null;
+let html5QrCode = null;
+let scannerRunning = false;
+let currentUser = null; // {role: 'admin' | 'responsible', stationId: number | null}
+let charts = {}; // Хранилище графиков
 
+// ============================================================
+// АВТОРИЗАЦИЯ
+// ============================================================
+let selectedRole = 'admin';
+
+function selectRole(role) {
+  selectedRole = role;
+  document.querySelectorAll('.role-btn').forEach(btn => btn.classList.remove('active'));
+  document.querySelector(`.role-btn[data-role="${role}"]`).classList.add('active');
+  
+  const stationGroup = document.getElementById('station-select-group');
+  if (role === 'responsible') {
+    stationGroup.style.display = 'block';
+    fillLoginStations();
+  } else {
+    stationGroup.style.display = 'none';
+  }
+  document.getElementById('login-error').textContent = '';
+}
+
+function fillLoginStations() {
+  const select = document.getElementById('login-station');
+  select.innerHTML = STATIONS.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+}
+
+// Обработка PIN-ввода
+document.addEventListener('DOMContentLoaded', () => {
+  const pinDigits = document.querySelectorAll('.pin-digit');
+  pinDigits.forEach((input, idx) => {
+    input.addEventListener('input', (e) => {
+      if (e.target.value && idx < pinDigits.length - 1) {
+        pinDigits[idx + 1].focus();
+      }
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Backspace' && !e.target.value && idx > 0) {
+        pinDigits[idx - 1].focus();
+      }
+    });
+  });
+});
+
+function getPin() {
+  return Array.from(document.querySelectorAll('.pin-digit')).map(i => i.value).join('');
+}
+
+function doLogin() {
+  const pin = getPin();
+  const expectedPin = ROLES[selectedRole].pin;
+  
+  if (pin !== expectedPin) {
+    document.getElementById('login-error').textContent = '❌ Неверный PIN-код';
+    document.querySelectorAll('.pin-digit').forEach(i => i.value = '');
+    document.querySelector('.pin-digit').focus();
+    return;
+  }
+  
+  currentUser = {
+    role: selectedRole,
+    stationId: selectedRole === 'responsible' ? parseInt(document.getElementById('login-station').value) : null,
+    name: ROLES[selectedRole].name
+  };
+  
+  localStorage.setItem('currentUser', JSON.stringify(currentUser));
+  
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('main-header').style.display = 'block';
+  document.getElementById('main-container').style.display = 'block';
+  
+  const station = currentUser.stationId ? STATIONS.find(s => s.id === currentUser.stationId) : null;
+  document.getElementById('user-info').textContent = 
+    `${currentUser.name}${station ? ' • ' + station.name : ''}`;
+  
+  initApp();
+}
+
+function logout() {
+  if (!confirm('Выйти из системы?')) return;
+  localStorage.removeItem('currentUser');
+  currentUser = null;
+  location.reload();
+}
+
+function checkSavedLogin() {
+  const saved = localStorage.getItem('currentUser');
+  if (saved) {
+    currentUser = JSON.parse(saved);
+    document.getElementById('login-screen').style.display = 'none';
+    document.getElementById('main-header').style.display = 'block';
+    document.getElementById('main-container').style.display = 'block';
+    
+    const station = currentUser.stationId ? STATIONS.find(s => s.id === currentUser.stationId) : null;
+    document.getElementById('user-info').textContent = 
+      `${currentUser.name}${station ? ' • ' + station.name : ''}`;
+    
+    initApp();
+    return true;
+  }
+  return false;
+}
+
+// Фильтрация данных по роли пользователя
+function getFilteredStations() {
+  if (!currentUser || currentUser.role === 'admin') return STATIONS;
+  return STATIONS.filter(s => s.id === currentUser.stationId);
+}
+
+function getFilteredExtinguishers(extinguishers) {
+  if (!currentUser || currentUser.role === 'admin') return extinguishers;
+  return extinguishers.filter(e => e.stationId === currentUser.stationId);
+}
+
+// ============================================================
+// БАЗА ДАННЫХ
+// ============================================================
 function openDB() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open("FireExtDB", 2);
+    const request = indexedDB.open("FireExtDB", 3);
     
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -41,6 +160,20 @@ function openDB() {
             if (!data.lastInspectionDate) data.lastInspectionDate = '';
             if (!data.nextInspectionDate) data.nextInspectionDate = '';
             if (!data.comment) data.comment = '';
+            cursor.update(data);
+            cursor.continue();
+          }
+        };
+      }
+      
+      if (event.oldVersion < 3) {
+        // Добавляем поле photo в проверки
+        const inspStore = event.target.transaction.objectStore("inspections");
+        inspStore.openCursor().onsuccess = (e) => {
+          const cursor = e.target.result;
+          if (cursor) {
+            const data = cursor.value;
+            if (!data.photo) data.photo = null;
             cursor.update(data);
             cursor.continue();
           }
@@ -108,7 +241,8 @@ function switchTab(tabName) {
   document.querySelectorAll('.nav button').forEach(btn => btn.classList.remove('active'));
   
   document.getElementById(`tab-${tabName}`).style.display = 'block';
-  document.querySelector(`.nav button[data-tab="${tabName}"]`).classList.add('active');
+  const btn = document.querySelector(`.nav button[data-tab="${tabName}"]`);
+  if (btn) btn.classList.add('active');
   
   if (tabName === 'dashboard') updateDashboard();
   if (tabName === 'stations') renderStations();
@@ -116,6 +250,10 @@ function switchTab(tabName) {
   if (tabName === 'journal') {
     initJournalFilter();
     renderJournal();
+  }
+  if (tabName === 'analytics') {
+    initAnalyticsFilter();
+    renderAnalytics();
   }
   if (tabName !== 'scan') stopScanner();
 }
@@ -125,10 +263,130 @@ document.querySelectorAll('.nav button').forEach(btn => {
 });
 
 // ============================================================
+// УВЕДОМЛЕНИЯ
+// ============================================================
+async function checkNotifications() {
+  const extinguishers = await dbGetAll("extinguishers");
+  const filtered = getFilteredExtinguishers(extinguishers);
+  const today = new Date();
+  
+  const notifications = [];
+  
+  filtered.forEach(ext => {
+    // Проверка перезарядки
+    if (ext.nextRechargeDate) {
+      const nextDate = new Date(ext.nextRechargeDate);
+      const daysLeft = Math.ceil((nextDate - today) / (1000*60*60*24));
+      
+      if (daysLeft < 0) {
+        notifications.push({
+          type: 'danger',
+          icon: '🚨',
+          title: `Просрочена перезарядка: ${ext.typeName} инв. №${ext.inventoryNumber}`,
+          text: `Просрочено на ${Math.abs(daysLeft)} дн.`,
+          extId: ext.id
+        });
+      } else if (daysLeft <= 7) {
+        notifications.push({
+          type: 'danger',
+          icon: '⚠️',
+          title: `Перезарядка через ${daysLeft} дн.: ${ext.typeName} инв. №${ext.inventoryNumber}`,
+          text: 'Требуется срочное планирование ТО',
+          extId: ext.id
+        });
+      } else if (daysLeft <= 14) {
+        notifications.push({
+          type: 'warn',
+          icon: '🔔',
+          title: `Перезарядка через ${daysLeft} дн.: ${ext.typeName}`,
+          text: 'Запланируйте техническое обслуживание',
+          extId: ext.id
+        });
+      } else if (daysLeft <= 30) {
+        notifications.push({
+          type: 'info',
+          icon: '📅',
+          title: `Перезарядка через ${daysLeft} дн.: ${ext.typeName}`,
+          text: 'Напоминание о предстоящем ТО',
+          extId: ext.id
+        });
+      }
+    }
+    
+    // Проверка осмотра
+    if (ext.nextInspectionDate) {
+      const nextDate = new Date(ext.nextInspectionDate);
+      const daysLeft = Math.ceil((nextDate - today) / (1000*60*60*24));
+      
+      if (daysLeft < 0) {
+        notifications.push({
+          type: 'danger',
+          icon: '🚨',
+          title: `Просрочен осмотр: ${ext.typeName} инв. №${ext.inventoryNumber}`,
+          text: `Просрочено на ${Math.abs(daysLeft)} дн.`,
+          extId: ext.id
+        });
+      } else if (daysLeft <= 7) {
+        notifications.push({
+          type: 'warn',
+          icon: '🔔',
+          title: `Осмотр через ${daysLeft} дн.: ${ext.typeName}`,
+          text: 'Требуется провести квартальный осмотр',
+          extId: ext.id
+        });
+      }
+    }
+  });
+  
+  // Сортировка: сначала критичные
+  notifications.sort((a, b) => {
+    const order = {danger: 0, warn: 1, info: 2};
+    return order[a.type] - order[b.type];
+  });
+  
+  // Ограничение до 5 уведомлений
+  const topNotifications = notifications.slice(0, 5);
+  
+  const block = document.getElementById('notifications-block');
+  if (topNotifications.length === 0) {
+    block.innerHTML = '';
+    return;
+  }
+  
+  block.innerHTML = topNotifications.map(n => `
+    <div class="notification-banner ${n.type}" onclick="showExtinguisherCard('${n.extId}')" style="cursor: pointer;">
+      <div class="icon">${n.icon}</div>
+      <div class="text">
+        <strong>${n.title}</strong>
+        <small>${n.text}</small>
+      </div>
+    </div>
+  `).join('');
+  
+  // Браузерные уведомления (если разрешены)
+  if ('Notification' in window && Notification.permission === 'granted' && notifications.length > 0) {
+    const critical = notifications.filter(n => n.type === 'danger');
+    if (critical.length > 0) {
+      new Notification('🧯 Учёт огнетушителей', {
+        body: `Внимание! ${critical.length} огнетушителей требуют срочного обслуживания`,
+        icon: 'icons/icon-192.png'
+      });
+    }
+  }
+}
+
+function requestNotificationPermission() {
+  if ('Notification' in window && Notification.permission === 'default') {
+    Notification.requestPermission();
+  }
+}
+
+// ============================================================
 // ДАШБОРД
 // ============================================================
 async function updateDashboard() {
   const extinguishers = await dbGetAll("extinguishers");
+  const filtered = getFilteredExtinguishers(extinguishers);
   const inspections = await dbGetAll("inspections");
   
   const today = new Date();
@@ -136,19 +394,22 @@ async function updateDashboard() {
   
   let okCount = 0, warnCount = 0, dangerCount = 0;
   
-  extinguishers.forEach(ext => {
+  filtered.forEach(ext => {
     const nextDate = new Date(ext.nextRechargeDate);
     if (nextDate < today) dangerCount++;
     else if (nextDate < in30days) warnCount++;
     else okCount++;
   });
   
-  document.getElementById('kpi-total').textContent = extinguishers.length;
+  document.getElementById('kpi-total').textContent = filtered.length;
   document.getElementById('kpi-ok').textContent = okCount;
   document.getElementById('kpi-warn').textContent = warnCount;
   document.getElementById('kpi-danger').textContent = dangerCount;
   
+  // Последние 5 проверок (с учётом роли)
+  const filteredExtIds = new Set(filtered.map(e => e.id));
   const recent = inspections
+    .filter(i => filteredExtIds.has(i.extinguisherId))
     .sort((a, b) => new Date(b.date) - new Date(a.date))
     .slice(0, 5);
   
@@ -171,6 +432,9 @@ async function updateDashboard() {
     }));
     recentEl.innerHTML = items.join('');
   }
+  
+  // Проверка уведомлений
+  await checkNotifications();
 }
 
 // ============================================================
@@ -178,9 +442,10 @@ async function updateDashboard() {
 // ============================================================
 async function renderStations(filter = '') {
   const extinguishers = await dbGetAll("extinguishers");
+  const stations = getFilteredStations();
   const list = document.getElementById('stations-list');
   
-  const filtered = STATIONS.filter(s => 
+  const filtered = stations.filter(s => 
     s.name.toLowerCase().includes(filter.toLowerCase()) ||
     s.responsible.toLowerCase().includes(filter.toLowerCase())
   );
@@ -216,6 +481,12 @@ document.getElementById('station-search').addEventListener('input', (e) => {
 });
 
 async function showStationDetail(stationId) {
+  // Проверка доступа для ответственного
+  if (currentUser && currentUser.role === 'responsible' && currentUser.stationId !== stationId) {
+    alert('У вас нет доступа к этой СЭС');
+    return;
+  }
+  
   const station = STATIONS.find(s => s.id === stationId);
   const extinguishers = await dbGetAll("extinguishers");
   const stationExtinguishers = extinguishers.filter(e => e.stationId === stationId);
@@ -266,11 +537,10 @@ async function showStationDetail(stationId) {
 // ============================================================
 async function renderExtinguishers(filter = '') {
   const extinguishers = await dbGetAll("extinguishers");
-  const list = document.getElementById('extinguishers-list');
-  
-  const filtered = extinguishers.filter(e => 
+  const filtered = getFilteredExtinguishers(extinguishers).filter(e => 
     e.inventoryNumber.toLowerCase().includes(filter.toLowerCase())
   );
+  const list = document.getElementById('extinguishers-list');
   
   list.innerHTML = filtered.map(ext => {
     const station = STATIONS.find(s => s.id === ext.stationId);
@@ -304,6 +574,12 @@ document.getElementById('ext-search').addEventListener('input', (e) => {
 async function showExtinguisherCard(extId) {
   const ext = await dbGet("extinguishers", extId);
   if (!ext) return;
+  
+  // Проверка доступа
+  if (currentUser && currentUser.role === 'responsible' && ext.stationId !== currentUser.stationId) {
+    alert('У вас нет доступа к этому огнетушителю');
+    return;
+  }
   
   const station = STATIONS.find(s => s.id === ext.stationId);
   const inspections = await dbGetAll("inspections");
@@ -359,6 +635,7 @@ async function showExtinguisherCard(extId) {
         <p><strong>${new Date(insp.date).toLocaleString('ru-RU')}</strong></p>
         <p>Статус: ${insp.status === 'ok' ? '✅ Норма' : '❌ Дефект'}</p>
         <p>Давление: ${insp.pressureOk ? '✓' : '✗'} | Пломба: ${insp.sealOk ? '✓' : '✗'}</p>
+        ${insp.photo ? `<img src="${insp.photo}" class="photo-preview" onclick="window.open('${insp.photo}')">` : ''}
         ${insp.comment ? `<p>Комментарий: ${insp.comment}</p>` : ''}
       </div>
     `).join('');
@@ -376,7 +653,7 @@ async function showExtinguisherCard(extId) {
 }
 
 // ============================================================
-// РЕДАКТИРОВАНИЕ ОГНЕТУШИТЕЛЯ
+// РЕДАКТИРОВАНИЕ
 // ============================================================
 async function editExtinguisher(extId) {
   const ext = await dbGet("extinguishers", extId);
@@ -385,7 +662,8 @@ async function editExtinguisher(extId) {
   editingExtinguisherId = extId;
   
   const stationSelect = document.getElementById('new-station');
-  stationSelect.innerHTML = STATIONS.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+  const stations = getFilteredStations();
+  stationSelect.innerHTML = stations.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
   
   const locationSelect = document.getElementById('new-location');
   locationSelect.innerHTML = LOCATIONS.map(l => `<option value="${l}">${l}</option>`).join('');
@@ -410,9 +688,13 @@ async function editExtinguisher(extId) {
 }
 
 // ============================================================
-// ФОРМА ПРОВЕРКИ
+// ФОРМА ПРОВЕРКИ С ФОТО
 // ============================================================
+let currentInspectionPhoto = null;
+
 function showInspectionForm(extId) {
+  currentInspectionPhoto = null;
+  
   const html = `
     <h2>Проверка огнетушителя</h2>
     <div class="form-group">
@@ -433,6 +715,16 @@ function showInspectionForm(extId) {
         <span>Находится на установленном месте</span>
       </label>
     </div>
+    
+    <div class="form-group">
+      <label>📸 Фото огнетушителя</label>
+      <label class="photo-upload-btn">
+        📷 Сделать фото / Выбрать из галереи
+        <input type="file" accept="image/*" capture="environment" onchange="handlePhotoUpload(event)">
+      </label>
+      <img id="photo-preview" class="photo-preview" style="display: none;">
+    </div>
+    
     <div class="form-group">
       <label>Комментарий (необязательно)</label>
       <textarea id="insp-comment" rows="3" placeholder="Например: следы коррозии на корпусе"></textarea>
@@ -447,6 +739,20 @@ function showInspectionForm(extId) {
   
   document.getElementById('modal-inspection-content').innerHTML = html;
   document.getElementById('modal-inspection').classList.add('active');
+}
+
+function handlePhotoUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    currentInspectionPhoto = e.target.result;
+    const preview = document.getElementById('photo-preview');
+    preview.src = currentInspectionPhoto;
+    preview.style.display = 'block';
+  };
+  reader.readAsDataURL(file);
 }
 
 async function saveInspection(extId) {
@@ -464,7 +770,9 @@ async function saveInspection(extId) {
     date: new Date().toISOString(),
     status: allOk ? 'ok' : 'defect',
     pressureOk, sealOk, bodyOk, placeOk,
-    comment
+    comment,
+    photo: currentInspectionPhoto,
+    inspector: currentUser ? currentUser.name : 'Неизвестно'
   };
   
   await dbAdd("inspections", inspection);
@@ -485,13 +793,19 @@ async function saveInspection(extId) {
 }
 
 // ============================================================
-// ДОБАВЛЕНИЕ/СОХРАНЕНИЕ ОГНЕТУШИТЕЛЯ
+// ДОБАВЛЕНИЕ/СОХРАНЕНИЕ
 // ============================================================
 function showAddExtinguisherModal() {
   editingExtinguisherId = null;
   
   const stationSelect = document.getElementById('new-station');
-  stationSelect.innerHTML = STATIONS.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+  const stations = getFilteredStations();
+  stationSelect.innerHTML = stations.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+  
+  // Если ответственный — предзаполняем его СЭС
+  if (currentUser && currentUser.role === 'responsible') {
+    stationSelect.value = currentUser.stationId;
+  }
   
   const locationSelect = document.getElementById('new-location');
   locationSelect.innerHTML = LOCATIONS.map(l => `<option value="${l}">${l}</option>`).join('');
@@ -581,40 +895,41 @@ async function deleteExtinguisher(extId) {
 }
 
 // ============================================================
-// ЖУРНАЛ ПО ГОСТ Р 59641-2021
+// ЖУРНАЛ
 // ============================================================
 async function initJournalFilter() {
   const select = document.getElementById('journal-station-filter');
   const currentValue = select.value;
+  const stations = getFilteredStations();
   
   select.innerHTML = '<option value="all">Все СЭС</option>';
-  STATIONS.forEach(s => {
+  stations.forEach(s => {
     select.innerHTML += `<option value="${s.id}">${s.name}</option>`;
   });
   
   if (currentValue) select.value = currentValue;
-  
   select.onchange = () => renderJournal();
 }
 
 async function renderJournal() {
   const extinguishers = await dbGetAll("extinguishers");
+  const filtered = getFilteredExtinguishers(extinguishers);
   const filterValue = document.getElementById('journal-station-filter').value;
   
-  let filtered = extinguishers;
+  let result = filtered;
   if (filterValue !== 'all') {
-    filtered = extinguishers.filter(e => e.stationId === parseInt(filterValue));
+    result = result.filter(e => e.stationId === parseInt(filterValue));
   }
   
-  filtered.sort((a, b) => {
+  result.sort((a, b) => {
     if (a.stationId !== b.stationId) return a.stationId - b.stationId;
     return a.location.localeCompare(b.location, 'ru');
   });
   
   const tbody = document.getElementById('journal-tbody');
   
-  if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="11" style="text-align: center; padding: 40px; color: #999;">Нет данных для отображения. Добавьте огнетушители во вкладке "Огнетушители".</td></tr>';
+  if (result.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="11" style="text-align: center; padding: 40px; color: #999;">Нет данных</td></tr>';
     return;
   }
   
@@ -626,16 +941,14 @@ async function renderJournal() {
   
   const formatDate = (d) => {
     if (!d) return '—';
-    const date = new Date(d);
-    return date.toLocaleDateString('ru-RU');
+    return new Date(d).toLocaleDateString('ru-RU');
   };
   
   let rowNum = 1;
-  tbody.innerHTML = filtered.map(ext => {
+  tbody.innerHTML = result.map(ext => {
     const station = STATIONS.find(s => s.id === ext.stationId);
     const type = EXTINGUISHER_TYPES.find(t => t.id === ext.typeId);
     const charge = type ? type.charge : '';
-    
     const pressureDisplay = ext.pressure || charge;
     
     return `
@@ -669,14 +982,15 @@ function printJournal() {
 
 async function exportJournalToExcel() {
   const extinguishers = await dbGetAll("extinguishers");
+  const filtered = getFilteredExtinguishers(extinguishers);
   const filterValue = document.getElementById('journal-station-filter').value;
   
-  let filtered = extinguishers;
+  let result = filtered;
   if (filterValue !== 'all') {
-    filtered = extinguishers.filter(e => e.stationId === parseInt(filterValue));
+    result = result.filter(e => e.stationId === parseInt(filterValue));
   }
   
-  filtered.sort((a, b) => {
+  result.sort((a, b) => {
     if (a.stationId !== b.stationId) return a.stationId - b.stationId;
     return a.location.localeCompare(b.location, 'ru');
   });
@@ -696,7 +1010,7 @@ async function exportJournalToExcel() {
   csv += '№ п/п;Наименование объекта защиты;Марка (модель) огнетушителя;Заводской номер;Дата изготовления (год, месяц);Дата зарядки (год, месяц);Давление по манометру, МПа (масса заряда, кг);Место установки (расположения);Дата последнего осмотра;Дата следующего осмотра;Примечание\n';
   
   let rowNum = 1;
-  filtered.forEach(ext => {
+  result.forEach(ext => {
     const station = STATIONS.find(s => s.id === ext.stationId);
     const type = EXTINGUISHER_TYPES.find(t => t.id === ext.typeId);
     const charge = type ? type.charge : '';
@@ -719,28 +1033,442 @@ async function exportJournalToExcel() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  const fileName = filterValue !== 'all' 
-    ? `Журнал_огнетушителей_${STATIONS.find(s => s.id === parseInt(filterValue))?.name || 'СЭС'}_${new Date().toISOString().split('T')[0]}.csv`
-    : `Журнал_огнетушителей_все_объекты_${new Date().toISOString().split('T')[0]}.csv`;
+  const fileName = `Журнал_огнетушителей_${new Date().toISOString().split('T')[0]}.csv`;
   a.download = fileName;
   a.click();
   URL.revokeObjectURL(url);
   
-  alert('✓ Журнал экспортирован в формате CSV. Откройте файл в Excel.');
+  alert('✓ Журнал экспортирован в формате CSV');
+}
+
+// ============================================================
+// АНАЛИТИКА
+// ============================================================
+async function initAnalyticsFilter() {
+  const select = document.getElementById('analytics-station-filter');
+  const stations = getFilteredStations();
+  
+  select.innerHTML = '<option value="all">Все СЭС</option>';
+  stations.forEach(s => {
+    select.innerHTML += `<option value="${s.id}">${s.name}</option>`;
+  });
+  
+  select.onchange = () => renderAnalytics();
+}
+
+async function renderAnalytics() {
+  const extinguishers = await dbGetAll("extinguishers");
+  const filtered = getFilteredExtinguishers(extinguishers);
+  const filterValue = document.getElementById('analytics-station-filter').value;
+  
+  let result = filtered;
+  if (filterValue !== 'all') {
+    result = result.filter(e => e.stationId === parseInt(filterValue));
+  }
+  
+  // Уничтожаем старые графики
+  Object.values(charts).forEach(c => c.destroy());
+  charts = {};
+  
+  // 1. Статус (круговая)
+  const today = new Date();
+  const in30days = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
+  let okCount = 0, warnCount = 0, dangerCount = 0;
+  result.forEach(ext => {
+    const nextDate = new Date(ext.nextRechargeDate);
+    if (nextDate < today) dangerCount++;
+    else if (nextDate < in30days) warnCount++;
+    else okCount++;
+  });
+  
+  charts.status = new Chart(document.getElementById('chart-status'), {
+    type: 'doughnut',
+    data: {
+      labels: ['В норме', 'Скоро ТО', 'Просрочено'],
+      datasets: [{
+        data: [okCount, warnCount, dangerCount],
+        backgroundColor: ['#2e7d32', '#f57c00', '#c62828']
+      }]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+  
+  // 2. По типам (столбчатая)
+  const byType = {};
+  result.forEach(ext => {
+    byType[ext.typeName] = (byType[ext.typeName] || 0) + 1;
+  });
+  
+  charts.types = new Chart(document.getElementById('chart-types'), {
+    type: 'bar',
+    data: {
+      labels: Object.keys(byType),
+      datasets: [{
+        label: 'Количество',
+        data: Object.values(byType),
+        backgroundColor: '#1976d2'
+      }]
+    },
+    options: { 
+      responsive: true, 
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } }
+    }
+  });
+  
+  // 3. По категориям (круговая)
+  const byCategory = {};
+  result.forEach(ext => {
+    byCategory[ext.category] = (byCategory[ext.category] || 0) + 1;
+  });
+  
+  charts.categories = new Chart(document.getElementById('chart-categories'), {
+    type: 'pie',
+    data: {
+      labels: Object.keys(byCategory),
+      datasets: [{
+        data: Object.values(byCategory),
+        backgroundColor: ['#d32f2f', '#1976d2']
+      }]
+    },
+    options: { responsive: true, maintainAspectRatio: false }
+  });
+  
+  // 4. Топ-10 СЭС
+  const byStation = {};
+  result.forEach(ext => {
+    const station = STATIONS.find(s => s.id === ext.stationId);
+    const name = station ? station.name : '—';
+    byStation[name] = (byStation[name] || 0) + 1;
+  });
+  
+  const sortedStations = Object.entries(byStation)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10);
+  
+  charts.stations = new Chart(document.getElementById('chart-stations'), {
+    type: 'bar',
+    data: {
+      labels: sortedStations.map(s => s[0].substring(0, 20) + '...'),
+      datasets: [{
+        label: 'Количество',
+        data: sortedStations.map(s => s[1]),
+        backgroundColor: '#2e7d32'
+      }]
+    },
+    options: { 
+      indexAxis: 'y',
+      responsive: true, 
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } }
+    }
+  });
+  
+  // Сводная таблица
+  const stations = getFilteredStations();
+  const summary = stations.map(station => {
+    const count = result.filter(e => e.stationId === station.id).length;
+    const danger = result.filter(e => {
+      if (e.stationId !== station.id) return false;
+      return new Date(e.nextRechargeDate) < today;
+    }).length;
+    return { station, count, danger };
+  }).filter(s => s.count > 0);
+  
+  const summaryEl = document.getElementById('analytics-summary');
+  if (summary.length === 0) {
+    summaryEl.innerHTML = '<div class="empty">Нет данных</div>';
+  } else {
+    summaryEl.innerHTML = summary.map(s => `
+      <div class="list-item">
+        <div class="main">
+          <div class="title">${s.station.name}</div>
+          <div class="sub">Ответственный: ${s.station.responsible}</div>
+        </div>
+        <div style="text-align: right;">
+          <div style="font-weight: 600;">${s.count} шт.</div>
+          ${s.danger > 0 ? `<span class="badge badge-danger">${s.danger} проср.</span>` : '<span class="badge badge-ok">✓</span>'}
+        </div>
+      </div>
+    `).join('');
+  }
+}
+
+function printAnalytics() {
+  window.print();
+}
+
+// ============================================================
+// АКТ ИНВЕНТАРИЗАЦИИ
+// ============================================================
+async function showInventoryAct() {
+  const extinguishers = await dbGetAll("extinguishers");
+  const filtered = getFilteredExtinguishers(extinguishers);
+  const stations = getFilteredStations();
+  
+  const html = `
+    <div class="act-title-block">
+      <h1>АКТ ИНВЕНТАРИЗАЦИИ<br>первичных средств пожаротушения</h1>
+      <p style="margin-top: 20px;">${ORGANIZATION.fullName}</p>
+      <p style="margin-top: 20px;">Дата проведения инвентаризации: "${new Date().getDate()}" ${['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][new Date().getMonth()]} ${new Date().getFullYear()} г.</p>
+    </div>
+    
+    <div class="no-print" style="margin-bottom: 16px;">
+      <h2>📝 Акт инвентаризации</h2>
+      <p style="color: #666; margin-bottom: 12px;">Сформирован ${new Date().toLocaleString('ru-RU')}</p>
+      
+      <div class="form-group">
+        <label>Выберите СЭС:</label>
+        <select id="act-station-filter" onchange="renderActTable()">
+          <option value="all">Все СЭС</option>
+          ${stations.map(s => `<option value="${s.id}">${s.name}</option>`).join('')}
+        </select>
+      </div>
+      
+      <div class="qr-buttons">
+        <button class="btn btn-primary" onclick="printAct()">🖨 Печать акта</button>
+        <button class="btn btn-secondary" onclick="closeModal('modal-act')">Закрыть</button>
+      </div>
+    </div>
+    
+    <div id="act-table-container"></div>
+    
+    <div class="act-signature-block">
+      <p style="margin-top: 40px;"><strong>Комиссия в составе:</strong></p>
+      <p style="margin-top: 20px;">Председатель комиссии: _________________ / ${ORGANIZATION.responsibleName} /</p>
+      <p style="margin-top: 20px;">Члены комиссии:</p>
+      <p style="margin-top: 10px;">1. _________________ / ___________________ /</p>
+      <p style="margin-top: 10px;">2. _________________ / ___________________ /</p>
+      <p style="margin-top: 10px;">3. _________________ / ___________________ /</p>
+      <p style="margin-top: 30px;"><strong>Итого проверено: <span id="act-total-count">0</span> огнетушителей</strong></p>
+      <p style="margin-top: 10px;">В том числе: в норме — <span id="act-ok-count">0</span>, требуют перезарядки — <span id="act-danger-count">0</span></p>
+    </div>
+  `;
+  
+  document.getElementById('modal-act-content').innerHTML = html;
+  document.getElementById('modal-act').classList.add('active');
+  
+  renderActTable();
+}
+
+async function renderActTable() {
+  const extinguishers = await dbGetAll("extinguishers");
+  const filtered = getFilteredExtinguishers(extinguishers);
+  const filterValue = document.getElementById('act-station-filter')?.value || 'all';
+  
+  let result = filtered;
+  if (filterValue !== 'all') {
+    result = result.filter(e => e.stationId === parseInt(filterValue));
+  }
+  
+  result.sort((a, b) => {
+    if (a.stationId !== b.stationId) return a.stationId - b.stationId;
+    return a.inventoryNumber.localeCompare(b.inventoryNumber);
+  });
+  
+  const today = new Date();
+  let okCount = 0, dangerCount = 0;
+  
+  const container = document.getElementById('act-table-container');
+  if (result.length === 0) {
+    container.innerHTML = '<div class="empty">Нет данных</div>';
+    return;
+  }
+  
+  let html = `
+    <table class="act-table">
+      <thead>
+        <tr>
+          <th>№ п/п</th>
+          <th>Инв. номер</th>
+          <th>Тип</th>
+          <th>Заводской номер</th>
+          <th>СЭС</th>
+          <th>Место размещения</th>
+          <th>Дата посл. перезарядки</th>
+          <th>Дата след. перезарядки</th>
+          <th>Состояние</th>
+          <th>Примечание</th>
+        </tr>
+      </thead>
+      <tbody>
+  `;
+  
+  result.forEach((ext, idx) => {
+    const station = STATIONS.find(s => s.id === ext.stationId);
+    const daysLeft = Math.ceil((new Date(ext.nextRechargeDate) - today) / (1000*60*60*24));
+    const state = daysLeft < 0 ? 'Требует перезарядки' : 'Исправен';
+    if (daysLeft < 0) dangerCount++; else okCount++;
+    
+    html += `
+      <tr>
+        <td>${idx + 1}</td>
+        <td>${ext.inventoryNumber}</td>
+        <td>${ext.typeName}</td>
+        <td>${ext.serialNumber || '—'}</td>
+        <td>${station?.name || '—'}</td>
+        <td>${ext.location}</td>
+        <td>${ext.lastRechargeDate ? new Date(ext.lastRechargeDate).toLocaleDateString('ru-RU') : '—'}</td>
+        <td>${ext.nextRechargeDate ? new Date(ext.nextRechargeDate).toLocaleDateString('ru-RU') : '—'}</td>
+        <td>${state}</td>
+        <td>${ext.comment || '—'}</td>
+      </tr>
+    `;
+  });
+  
+  html += '</tbody></table>';
+  container.innerHTML = html;
+  
+  document.getElementById('act-total-count').textContent = result.length;
+  document.getElementById('act-ok-count').textContent = okCount;
+  document.getElementById('act-danger-count').textContent = dangerCount;
+}
+
+function printAct() {
+  window.print();
+}
+
+// ============================================================
+// QR-КОДЫ
+// ============================================================
+async function showQRCode(extId) {
+  const ext = await dbGet("extinguishers", extId);
+  if (!ext) return;
+  
+  const station = STATIONS.find(s => s.id === ext.stationId);
+  
+  const html = `
+    <h2>QR-код огнетушителя</h2>
+    <div class="qr-container">
+      <div class="qr-info">
+        <strong>${ext.typeName}</strong>
+        Инв. № ${ext.inventoryNumber}
+      </div>
+      <div class="qr-code-box" id="qr-code-display"></div>
+      <div class="qr-info">
+        ${station?.name || '—'}<br>
+        ${ext.location}
+      </div>
+      <div class="qr-buttons no-print">
+        <button class="btn btn-primary" onclick="printSingleQR()">🖨 Печать</button>
+        <button class="btn btn-secondary" onclick="downloadQR('${ext.inventoryNumber}')">💾 Скачать PNG</button>
+        <button class="btn btn-secondary" onclick="closeModal('modal-qr')">Закрыть</button>
+      </div>
+    </div>
+  `;
+  
+  document.getElementById('modal-qr-content').innerHTML = html;
+  document.getElementById('modal-qr').classList.add('active');
+  closeModal('modal-extinguisher');
+  
+  setTimeout(() => {
+    const qrContainer = document.getElementById('qr-code-display');
+    if (qrContainer) {
+      qrContainer.innerHTML = '';
+      new QRCode(qrContainer, {
+        text: ext.inventoryNumber,
+        width: 200,
+        height: 200,
+        colorDark: '#000000',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.H
+      });
+    }
+  }, 100);
+}
+
+function printSingleQR() {
+  window.print();
+}
+
+async function downloadQR(inventoryNumber) {
+  const qrContainer = document.getElementById('qr-code-display');
+  const img = qrContainer.querySelector('img');
+  const canvas = qrContainer.querySelector('canvas');
+  
+  let dataUrl;
+  if (img && img.src) dataUrl = img.src;
+  else if (canvas) dataUrl = canvas.toDataURL('image/png');
+  
+  if (dataUrl) {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `QR_${inventoryNumber}.png`;
+    a.click();
+    alert('✓ QR-код сохранён');
+  } else {
+    alert('Не удалось сохранить QR-код');
+  }
+}
+
+async function showBulkQRModal() {
+  const extinguishers = await dbGetAll("extinguishers");
+  const filtered = getFilteredExtinguishers(extinguishers);
+  
+  if (filtered.length === 0) {
+    alert('Нет огнетушителей для генерации QR-кодов');
+    return;
+  }
+  
+  const html = `
+    <h2>Массовая печать QR-кодов</h2>
+    <p style="color: #666; margin-bottom: 16px;">Будет сгенерировано: ${filtered.length} шт.</p>
+    <div class="qr-buttons no-print" style="margin-bottom: 16px;">
+      <button class="btn btn-primary" onclick="printBulkQR()">🖨 Печать всех</button>
+      <button class="btn btn-secondary" onclick="closeModal('modal-bulk-qr')">Закрыть</button>
+    </div>
+    <div class="qr-grid" id="bulk-qr-grid">
+      <div class="empty">Генерация QR-кодов...</div>
+    </div>
+  `;
+  
+  document.getElementById('modal-bulk-qr-content').innerHTML = html;
+  document.getElementById('modal-bulk-qr').classList.add('active');
+  
+  setTimeout(() => {
+    const grid = document.getElementById('bulk-qr-grid');
+    grid.innerHTML = '';
+    
+    filtered.forEach(ext => {
+      const card = document.createElement('div');
+      card.className = 'qr-card';
+      card.innerHTML = `
+        <div class="qr-info">
+          <strong>${ext.typeName}</strong>
+          Инв. № ${ext.inventoryNumber}
+        </div>
+        <div class="qr-code-box" id="qr-bulk-${ext.id}"></div>
+        <div class="qr-info">${ext.location}</div>
+      `;
+      grid.appendChild(card);
+      
+      setTimeout(() => {
+        const qrContainer = document.getElementById(`qr-bulk-${ext.id}`);
+        if (qrContainer) {
+          new QRCode(qrContainer, {
+            text: ext.inventoryNumber,
+            width: 150,
+            height: 150,
+            colorDark: '#000000',
+            colorLight: '#ffffff',
+            correctLevel: QRCode.CorrectLevel.H
+          });
+        }
+      }, 50);
+    });
+  }, 200);
+}
+
+function printBulkQR() {
+  window.print();
 }
 
 // ============================================================
 // QR-СКАНЕР
 // ============================================================
-let html5QrCode = null;
-let scannerRunning = false;
-
 async function toggleScanner() {
-  if (scannerRunning) {
-    stopScanner();
-  } else {
-    await startScanner();
-  }
+  if (scannerRunning) stopScanner();
+  else await startScanner();
 }
 
 async function startScanner() {
@@ -779,8 +1507,9 @@ function onScanFailure(error) {}
 
 async function findByQR(qrData) {
   const extinguishers = await dbGetAll("extinguishers");
+  const filtered = getFilteredExtinguishers(extinguishers);
   
-  let found = extinguishers.find(e => 
+  let found = filtered.find(e => 
     e.inventoryNumber === qrData || 
     e.id === qrData ||
     qrData.includes(e.inventoryNumber)
@@ -789,7 +1518,7 @@ async function findByQR(qrData) {
   if (found) {
     showExtinguisherCard(found.id);
   } else {
-    if (confirm(`Огнетушитель с данными "${qrData}" не найден. Создать новый?`)) {
+    if (confirm(`Огнетушитель "${qrData}" не найден. Создать новый?`)) {
       showAddExtinguisherModal();
       document.getElementById('new-inv-number').value = qrData;
     }
@@ -801,181 +1530,22 @@ async function findByInventoryNumber() {
   if (!invNumber) return;
   
   const extinguishers = await dbGetAll("extinguishers");
-  const found = extinguishers.find(e => e.inventoryNumber === invNumber);
+  const filtered = getFilteredExtinguishers(extinguishers);
+  const found = filtered.find(e => e.inventoryNumber === invNumber);
   
-  if (found) {
-    showExtinguisherCard(found.id);
-  } else {
-    alert('Огнетушитель не найден');
-  }
+  if (found) showExtinguisherCard(found.id);
+  else alert('Огнетушитель не найден');
 }
 
 // ============================================================
-// ГЕНЕРАЦИЯ QR-КОДА
-// ============================================================
-async function showQRCode(extId) {
-  const ext = await dbGet("extinguishers", extId);
-  if (!ext) return;
-  
-  const station = STATIONS.find(s => s.id === ext.stationId);
-  
-  const qrContent = ext.inventoryNumber;
-  
-  const html = `
-    <h2>QR-код огнетушителя</h2>
-    <div class="qr-container">
-      <div class="qr-info">
-        <strong>${ext.typeName}</strong>
-        Инв. № ${ext.inventoryNumber}
-      </div>
-      <div class="qr-code-box" id="qr-code-display"></div>
-      <div class="qr-info">
-        ${station?.name || '—'}<br>
-        ${ext.location}
-      </div>
-      <div class="qr-buttons no-print">
-        <button class="btn btn-primary" onclick="printSingleQR()">
-          🖨 Печать
-        </button>
-        <button class="btn btn-secondary" onclick="downloadQR('${ext.inventoryNumber}')">
-          💾 Скачать PNG
-        </button>
-        <button class="btn btn-secondary" onclick="closeModal('modal-qr')">
-          Закрыть
-        </button>
-      </div>
-    </div>
-  `;
-  
-  document.getElementById('modal-qr-content').innerHTML = html;
-  document.getElementById('modal-qr').classList.add('active');
-  closeModal('modal-extinguisher');
-  
-  setTimeout(() => {
-    const qrContainer = document.getElementById('qr-code-display');
-    if (qrContainer) {
-      qrContainer.innerHTML = '';
-      new QRCode(qrContainer, {
-        text: qrContent,
-        width: 200,
-        height: 200,
-        colorDark: '#000000',
-        colorLight: '#ffffff',
-        correctLevel: QRCode.CorrectLevel.H
-      });
-    }
-  }, 100);
-}
-
-function printSingleQR() {
-  window.print();
-}
-
-async function downloadQR(inventoryNumber) {
-  const qrContainer = document.getElementById('qr-code-display');
-  const img = qrContainer.querySelector('img');
-  const canvas = qrContainer.querySelector('canvas');
-  
-  let dataUrl;
-  if (img && img.src) {
-    dataUrl = img.src;
-  } else if (canvas) {
-    dataUrl = canvas.toDataURL('image/png');
-  }
-  
-  if (dataUrl) {
-    const a = document.createElement('a');
-    a.href = dataUrl;
-    a.download = `QR_${inventoryNumber}.png`;
-    a.click();
-    alert('✓ QR-код сохранён');
-  } else {
-    alert('Не удалось сохранить QR-код. Попробуйте сделать скриншот.');
-  }
-}
-
-// ============================================================
-// МАССОВАЯ ГЕНЕРАЦИЯ QR-КОДОВ
-// ============================================================
-async function showBulkQRModal() {
-  const extinguishers = await dbGetAll("extinguishers");
-  
-  if (extinguishers.length === 0) {
-    alert('Нет огнетушителей для генерации QR-кодов');
-    return;
-  }
-  
-  const html = `
-    <h2>Массовая печать QR-кодов</h2>
-    <p style="color: #666; margin-bottom: 16px;">
-      Будет сгенерировано QR-кодов: ${extinguishers.length} шт.
-    </p>
-    <div class="qr-buttons no-print" style="margin-bottom: 16px;">
-      <button class="btn btn-primary" onclick="printBulkQR()">
-        🖨 Печать всех
-      </button>
-      <button class="btn btn-secondary" onclick="closeModal('modal-bulk-qr')">
-        Закрыть
-      </button>
-    </div>
-    <div class="qr-grid" id="bulk-qr-grid">
-      <div class="empty">Генерация QR-кодов...</div>
-    </div>
-  `;
-  
-  document.getElementById('modal-bulk-qr-content').innerHTML = html;
-  document.getElementById('modal-bulk-qr').classList.add('active');
-  
-  setTimeout(async () => {
-    const grid = document.getElementById('bulk-qr-grid');
-    grid.innerHTML = '';
-    
-    for (const ext of extinguishers) {
-      const station = STATIONS.find(s => s.id === ext.stationId);
-      const card = document.createElement('div');
-      card.className = 'qr-card';
-      card.innerHTML = `
-        <div class="qr-info">
-          <strong>${ext.typeName}</strong>
-          Инв. № ${ext.inventoryNumber}
-        </div>
-        <div class="qr-code-box" id="qr-bulk-${ext.id}"></div>
-        <div class="qr-info">
-          ${ext.location}
-        </div>
-      `;
-      grid.appendChild(card);
-      
-      setTimeout(() => {
-        const qrContainer = document.getElementById(`qr-bulk-${ext.id}`);
-        if (qrContainer) {
-          new QRCode(qrContainer, {
-            text: ext.inventoryNumber,
-            width: 150,
-            height: 150,
-            colorDark: '#000000',
-            colorLight: '#ffffff',
-            correctLevel: QRCode.CorrectLevel.H
-          });
-        }
-      }, 50);
-    }
-  }, 200);
-}
-
-function printBulkQR() {
-  window.print();
-}
-
-// ============================================================
-// ЭКСПОРТ / ИМПОРТ ДАННЫХ
+// ЭКСПОРТ / ИМПОРТ
 // ============================================================
 async function exportData() {
   const extinguishers = await dbGetAll("extinguishers");
   const inspections = await dbGetAll("inspections");
   
   const data = {
-    version: 2,
+    version: 3,
     exportDate: new Date().toISOString(),
     extinguishers,
     inspections
@@ -1030,7 +1600,7 @@ document.querySelectorAll('.modal').forEach(modal => {
 });
 
 // ============================================================
-// ОНЛАЙН/ОФФЛАЙН СТАТУС
+// ОНЛАЙН/ОФФЛАЙН
 // ============================================================
 function updateOnlineStatus() {
   const el = document.getElementById('sync-status');
@@ -1047,19 +1617,20 @@ window.addEventListener('online', updateOnlineStatus);
 window.addEventListener('offline', updateOnlineStatus);
 
 // ============================================================
-// ЗАПУСК ПРИЛОЖЕНИЯ
+// ЗАПУСК
 // ============================================================
 async function initApp() {
   await openDB();
   updateOnlineStatus();
   updateDashboard();
+  requestNotificationPermission();
   
-  const extinguishers = await dbGetAll("extinguishers");
-  if (extinguishers.length === 0) {
-    setTimeout(() => {
-      alert('Добро пожаловать!\n\nПриложение готово к работе.\n\nЧтобы начать:\n1. Перейдите на вкладку "Огнетушители"\n2. Нажмите "+ Добавить огнетушитель"\n3. Заполните данные по вашим огнетушителям\n\nНовые функции:\n- Вкладка "Журнал" — журнал учёта по ГОСТ Р 59641-2021\n- Кнопка "📱 Сгенерировать QR-код" в карточке огнетушителя\n- Кнопка "📱 Печать всех QR-кодов" на вкладке Огнетушители');
-    }, 500);
-  }
+  // Периодическая проверка уведомлений (каждые 5 минут)
+  setInterval(checkNotifications, 5 * 60 * 1000);
 }
 
-initApp();
+// Проверяем сохраненную сессию при загрузке
+if (!checkSavedLogin()) {
+  // Заполняем список СЭС для входа
+  fillLoginStations();
+}
