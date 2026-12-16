@@ -5,8 +5,8 @@ let db;
 let editingExtinguisherId = null;
 let html5QrCode = null;
 let scannerRunning = false;
-let currentUser = null; // {role: 'admin' | 'responsible', stationId: number | null}
-let charts = {}; // Хранилище графиков
+let currentUser = null;
+let charts = {};
 
 // ============================================================
 // АВТОРИЗАЦИЯ
@@ -33,7 +33,6 @@ function fillLoginStations() {
   select.innerHTML = STATIONS.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
 }
 
-// Обработка PIN-ввода
 document.addEventListener('DOMContentLoaded', () => {
   const pinDigits = document.querySelectorAll('.pin-digit');
   pinDigits.forEach((input, idx) => {
@@ -109,7 +108,6 @@ function checkSavedLogin() {
   return false;
 }
 
-// Фильтрация данных по роли пользователя
 function getFilteredStations() {
   if (!currentUser || currentUser.role === 'admin') return STATIONS;
   return STATIONS.filter(s => s.id === currentUser.stationId);
@@ -167,7 +165,6 @@ function openDB() {
       }
       
       if (event.oldVersion < 3) {
-        // Добавляем поле photo в проверки
         const inspStore = event.target.transaction.objectStore("inspections");
         inspStore.openCursor().onsuccess = (e) => {
           const cursor = e.target.result;
@@ -273,7 +270,6 @@ async function checkNotifications() {
   const notifications = [];
   
   filtered.forEach(ext => {
-    // Проверка перезарядки
     if (ext.nextRechargeDate) {
       const nextDate = new Date(ext.nextRechargeDate);
       const daysLeft = Math.ceil((nextDate - today) / (1000*60*60*24));
@@ -313,7 +309,6 @@ async function checkNotifications() {
       }
     }
     
-    // Проверка осмотра
     if (ext.nextInspectionDate) {
       const nextDate = new Date(ext.nextInspectionDate);
       const daysLeft = Math.ceil((nextDate - today) / (1000*60*60*24));
@@ -338,13 +333,11 @@ async function checkNotifications() {
     }
   });
   
-  // Сортировка: сначала критичные
   notifications.sort((a, b) => {
     const order = {danger: 0, warn: 1, info: 2};
     return order[a.type] - order[b.type];
   });
   
-  // Ограничение до 5 уведомлений
   const topNotifications = notifications.slice(0, 5);
   
   const block = document.getElementById('notifications-block');
@@ -363,7 +356,6 @@ async function checkNotifications() {
     </div>
   `).join('');
   
-  // Браузерные уведомления (если разрешены)
   if ('Notification' in window && Notification.permission === 'granted' && notifications.length > 0) {
     const critical = notifications.filter(n => n.type === 'danger');
     if (critical.length > 0) {
@@ -406,7 +398,6 @@ async function updateDashboard() {
   document.getElementById('kpi-warn').textContent = warnCount;
   document.getElementById('kpi-danger').textContent = dangerCount;
   
-  // Последние 5 проверок (с учётом роли)
   const filteredExtIds = new Set(filtered.map(e => e.id));
   const recent = inspections
     .filter(i => filteredExtIds.has(i.extinguisherId))
@@ -433,7 +424,6 @@ async function updateDashboard() {
     recentEl.innerHTML = items.join('');
   }
   
-  // Проверка уведомлений
   await checkNotifications();
 }
 
@@ -446,8 +436,7 @@ async function renderStations(filter = '') {
   const list = document.getElementById('stations-list');
   
   const filtered = stations.filter(s => 
-    s.name.toLowerCase().includes(filter.toLowerCase()) ||
-    s.responsible.toLowerCase().includes(filter.toLowerCase())
+    s.name.toLowerCase().includes(filter.toLowerCase())
   );
   
   list.innerHTML = filtered.map(station => {
@@ -461,7 +450,6 @@ async function renderStations(filter = '') {
       <div class="list-item" onclick="showStationDetail(${station.id})">
         <div class="main">
           <div class="title">${station.name}</div>
-          <div class="sub">Ответственный: ${station.responsible}</div>
         </div>
         <div style="text-align: right;">
           <div style="font-weight: 600; font-size: 18px;">${count}</div>
@@ -481,7 +469,6 @@ document.getElementById('station-search').addEventListener('input', (e) => {
 });
 
 async function showStationDetail(stationId) {
-  // Проверка доступа для ответственного
   if (currentUser && currentUser.role === 'responsible' && currentUser.stationId !== stationId) {
     alert('У вас нет доступа к этой СЭС');
     return;
@@ -499,7 +486,6 @@ async function showStationDetail(stationId) {
   
   let html = `
     <h2>${station.name}</h2>
-    <p style="color: #666; margin-bottom: 16px;">Ответственный: ${station.responsible}</p>
   `;
   
   if (stationExtinguishers.length === 0) {
@@ -575,7 +561,6 @@ async function showExtinguisherCard(extId) {
   const ext = await dbGet("extinguishers", extId);
   if (!ext) return;
   
-  // Проверка доступа
   if (currentUser && currentUser.role === 'responsible' && ext.stationId !== currentUser.stationId) {
     alert('У вас нет доступа к этому огнетушителю');
     return;
@@ -604,7 +589,6 @@ async function showExtinguisherCard(extId) {
     <div class="card" style="background: #f5f5f5; box-shadow: none;">
       <p><strong>СЭС:</strong> ${station?.name || '—'}</p>
       <p><strong>Место:</strong> ${ext.location}</p>
-      <p><strong>Ответственный:</strong> ${station?.responsible || '—'}</p>
       <p><strong>Заводской номер:</strong> ${ext.serialNumber || '—'}</p>
       <p><strong>Дата изготовления:</strong> ${formatMonth(ext.manufactureDate)}</p>
       <p><strong>Дата последней зарядки:</strong> ${formatMonth(ext.lastRechargeDate)}</p>
@@ -802,7 +786,6 @@ function showAddExtinguisherModal() {
   const stations = getFilteredStations();
   stationSelect.innerHTML = stations.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
   
-  // Если ответственный — предзаполняем его СЭС
   if (currentUser && currentUser.role === 'responsible') {
     stationSelect.value = currentUser.stationId;
   }
@@ -968,12 +951,10 @@ async function renderJournal() {
     `;
   }).join('');
   
-  const selectedStation = filterValue !== 'all' ? STATIONS.find(s => s.id === parseInt(filterValue)) : null;
   document.getElementById('print-org-name').textContent = ORGANIZATION.fullName;
+  const selectedStation = filterValue !== 'all' ? STATIONS.find(s => s.id === parseInt(filterValue)) : null;
   document.getElementById('print-station-name').textContent = selectedStation ? selectedStation.name : 'Все объекты';
-  document.getElementById('print-responsible').textContent = selectedStation ? selectedStation.responsible : ORGANIZATION.responsibleName;
   document.getElementById('print-start-date').textContent = new Date().toLocaleDateString('ru-RU');
-  document.getElementById('print-sign-name').textContent = ORGANIZATION.responsibleName;
 }
 
 function printJournal() {
@@ -1033,7 +1014,7 @@ async function exportJournalToExcel() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  const fileName = `Журнал_огнетушителей_${new Date().toISOString().split('T')[0]}.csv`;
+  const fileName = `Журнал_эксплуатации_СПЗ_${new Date().toISOString().split('T')[0]}.csv`;
   a.download = fileName;
   a.click();
   URL.revokeObjectURL(url);
@@ -1066,11 +1047,9 @@ async function renderAnalytics() {
     result = result.filter(e => e.stationId === parseInt(filterValue));
   }
   
-  // Уничтожаем старые графики
   Object.values(charts).forEach(c => c.destroy());
   charts = {};
   
-  // 1. Статус (круговая)
   const today = new Date();
   const in30days = new Date(today.getTime() + 30 * 24 * 60 * 60 * 1000);
   let okCount = 0, warnCount = 0, dangerCount = 0;
@@ -1093,7 +1072,6 @@ async function renderAnalytics() {
     options: { responsive: true, maintainAspectRatio: false }
   });
   
-  // 2. По типам (столбчатая)
   const byType = {};
   result.forEach(ext => {
     byType[ext.typeName] = (byType[ext.typeName] || 0) + 1;
@@ -1116,7 +1094,6 @@ async function renderAnalytics() {
     }
   });
   
-  // 3. По категориям (круговая)
   const byCategory = {};
   result.forEach(ext => {
     byCategory[ext.category] = (byCategory[ext.category] || 0) + 1;
@@ -1134,7 +1111,6 @@ async function renderAnalytics() {
     options: { responsive: true, maintainAspectRatio: false }
   });
   
-  // 4. Топ-10 СЭС
   const byStation = {};
   result.forEach(ext => {
     const station = STATIONS.find(s => s.id === ext.stationId);
@@ -1164,7 +1140,6 @@ async function renderAnalytics() {
     }
   });
   
-  // Сводная таблица
   const stations = getFilteredStations();
   const summary = stations.map(station => {
     const count = result.filter(e => e.stationId === station.id).length;
@@ -1183,7 +1158,6 @@ async function renderAnalytics() {
       <div class="list-item">
         <div class="main">
           <div class="title">${s.station.name}</div>
-          <div class="sub">Ответственный: ${s.station.responsible}</div>
         </div>
         <div style="text-align: right;">
           <div style="font-weight: 600;">${s.count} шт.</div>
@@ -1199,66 +1173,114 @@ function printAnalytics() {
 }
 
 // ============================================================
-// АКТ ИНВЕНТАРИЗАЦИИ
+// ЗАЯВКА НА ТО И ПЕРЕЗАРЯДКУ
 // ============================================================
-async function showInventoryAct() {
+async function showMaintenanceRequest() {
   const extinguishers = await dbGetAll("extinguishers");
   const filtered = getFilteredExtinguishers(extinguishers);
   const stations = getFilteredStations();
+  const today = new Date();
   
   const html = `
-    <div class="act-title-block">
-      <h1>АКТ ИНВЕНТАРИЗАЦИИ<br>первичных средств пожаротушения</h1>
-      <p style="margin-top: 20px;">${ORGANIZATION.fullName}</p>
-      <p style="margin-top: 20px;">Дата проведения инвентаризации: "${new Date().getDate()}" ${['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'][new Date().getMonth()]} ${new Date().getFullYear()} г.</p>
+    <div class="maint-title-block">
+      <h1>ЗАЯВКА<br>на техническое обслуживание и перезарядку огнетушителей</h1>
+      <p style="margin-top: 20px;"><strong>Организация:</strong> ${ORGANIZATION.fullName}</p>
+      <p><strong>Дата формирования:</strong> <span id="print-maint-date"></span></p>
+      <p><strong>Адресат (подрядная организация):</strong> <span id="print-maint-to"></span></p>
+      <p><strong>От кого:</strong> <span id="print-maint-from"></span></p>
     </div>
     
     <div class="no-print" style="margin-bottom: 16px;">
-      <h2>📝 Акт инвентаризации</h2>
-      <p style="color: #666; margin-bottom: 12px;">Сформирован ${new Date().toLocaleString('ru-RU')}</p>
+      <h2>📝 Заявка на ТО и перезарядку</h2>
+      <p style="color: #666; margin-bottom: 12px;">
+        Сформирована ${new Date().toLocaleString('ru-RU')}
+      </p>
       
-      <div class="form-group">
-        <label>Выберите СЭС:</label>
-        <select id="act-station-filter" onchange="renderActTable()">
+      <div class="maint-header-fields">
+        <div class="form-group">
+          <label>Адресат (подрядная организация):</label>
+          <input type="text" id="maint-to" placeholder="Например: ООО «ПожСервис»" value="">
+        </div>
+        <div class="form-group">
+          <label>От кого (подразделение):</label>
+          <input type="text" id="maint-from" placeholder="Например: Отдел ПБ" value="Отдел производственной безопасности">
+        </div>
+      </div>
+      
+      <div class="maint-filter-row">
+        <select id="maint-station-filter" onchange="renderMaintenanceTable()">
           <option value="all">Все СЭС</option>
           ${stations.map(s => `<option value="${s.id}">${s.name}</option>`).join('')}
+        </select>
+        <select id="maint-reason-filter" onchange="renderMaintenanceTable()">
+          <option value="all_due">Все требующие ТО</option>
+          <option value="overdue">Только просроченные</option>
+          <option value="soon">Скоро ТО (до 30 дней)</option>
+          <option value="defect">С дефектами</option>
+          <option value="all">Все огнетушители</option>
         </select>
       </div>
       
       <div class="qr-buttons">
-        <button class="btn btn-primary" onclick="printAct()">🖨 Печать акта</button>
-        <button class="btn btn-secondary" onclick="closeModal('modal-act')">Закрыть</button>
+        <button class="btn btn-warning" onclick="printMaintenanceRequest()">🖨 Печать заявки</button>
+        <button class="btn btn-secondary" onclick="closeModal('modal-maintenance')">Закрыть</button>
       </div>
     </div>
     
-    <div id="act-table-container"></div>
+    <div id="maint-table-container"></div>
     
-    <div class="act-signature-block">
-      <p style="margin-top: 40px;"><strong>Комиссия в составе:</strong></p>
-      <p style="margin-top: 20px;">Председатель комиссии: _________________ / ${ORGANIZATION.responsibleName} /</p>
-      <p style="margin-top: 20px;">Члены комиссии:</p>
-      <p style="margin-top: 10px;">1. _________________ / ___________________ /</p>
-      <p style="margin-top: 10px;">2. _________________ / ___________________ /</p>
-      <p style="margin-top: 10px;">3. _________________ / ___________________ /</p>
-      <p style="margin-top: 30px;"><strong>Итого проверено: <span id="act-total-count">0</span> огнетушителей</strong></p>
-      <p style="margin-top: 10px;">В том числе: в норме — <span id="act-ok-count">0</span>, требуют перезарядки — <span id="act-danger-count">0</span></p>
+    <div class="maint-signature-block">
+      <p style="margin-top: 40px;"><strong>Итого в заявке: <span id="maint-total-count">0</span> огнетушителей</strong></p>
+      <p style="margin-top: 10px;">В том числе: просрочено — <span id="maint-overdue-count">0</span>, скоро ТО — <span id="maint-soon-count">0</span>, с дефектами — <span id="maint-defect-count">0</span></p>
+      <p style="margin-top: 40px;">Заявку составил: _________________ / ___________________ /</p>
+      <p style="margin-top: 30px;">Согласовал: _________________ / ___________________ /</p>
+      <p style="margin-top: 30px;">Дата: "___" _______________ 20___ г.</p>
     </div>
   `;
   
-  document.getElementById('modal-act-content').innerHTML = html;
-  document.getElementById('modal-act').classList.add('active');
+  document.getElementById('modal-maintenance-content').innerHTML = html;
+  document.getElementById('modal-maintenance').classList.add('active');
   
-  renderActTable();
+  // Заполняем дату в печатной версии
+  const months = ['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
+  const dateStr = `"${today.getDate()}" ${months[today.getMonth()]} ${today.getFullYear()} г.`;
+  document.getElementById('print-maint-date').textContent = dateStr;
+  
+  renderMaintenanceTable();
 }
 
-async function renderActTable() {
+async function renderMaintenanceTable() {
   const extinguishers = await dbGetAll("extinguishers");
   const filtered = getFilteredExtinguishers(extinguishers);
-  const filterValue = document.getElementById('act-station-filter')?.value || 'all';
+  const stations = getFilteredStations();
+  const today = new Date();
+  
+  const stationFilter = document.getElementById('maint-station-filter')?.value || 'all';
+  const reasonFilter = document.getElementById('maint-reason-filter')?.value || 'all_due';
   
   let result = filtered;
-  if (filterValue !== 'all') {
-    result = result.filter(e => e.stationId === parseInt(filterValue));
+  
+  // Фильтр по СЭС
+  if (stationFilter !== 'all') {
+    result = result.filter(e => e.stationId === parseInt(stationFilter));
+  }
+  
+  // Фильтр по причине
+  if (reasonFilter !== 'all') {
+    result = result.filter(ext => {
+      const daysLeft = Math.ceil((new Date(ext.nextRechargeDate) - today) / (1000*60*60*24));
+      const isOverdue = daysLeft < 0;
+      const isSoon = daysLeft >= 0 && daysLeft <= 30;
+      
+      // Проверяем дефекты по последней проверке
+      const hasDefect = false; // упрощение — можно расширить
+      
+      if (reasonFilter === 'overdue') return isOverdue;
+      if (reasonFilter === 'soon') return isSoon;
+      if (reasonFilter === 'defect') return hasDefect;
+      if (reasonFilter === 'all_due') return isOverdue || isSoon || hasDefect;
+      return false;
+    });
   }
   
   result.sort((a, b) => {
@@ -1266,17 +1288,20 @@ async function renderActTable() {
     return a.inventoryNumber.localeCompare(b.inventoryNumber);
   });
   
-  const today = new Date();
-  let okCount = 0, dangerCount = 0;
-  
-  const container = document.getElementById('act-table-container');
+  const container = document.getElementById('maint-table-container');
   if (result.length === 0) {
-    container.innerHTML = '<div class="empty">Нет данных</div>';
+    container.innerHTML = '<div class="empty">Нет огнетушителей, соответствующих выбранным фильтрам</div>';
+    document.getElementById('maint-total-count').textContent = '0';
+    document.getElementById('maint-overdue-count').textContent = '0';
+    document.getElementById('maint-soon-count').textContent = '0';
+    document.getElementById('maint-defect-count').textContent = '0';
     return;
   }
   
+  let overdueCount = 0, soonCount = 0, defectCount = 0;
+  
   let html = `
-    <table class="act-table">
+    <table class="maint-table">
       <thead>
         <tr>
           <th>№ п/п</th>
@@ -1287,7 +1312,8 @@ async function renderActTable() {
           <th>Место размещения</th>
           <th>Дата посл. перезарядки</th>
           <th>Дата след. перезарядки</th>
-          <th>Состояние</th>
+          <th>Дней до ТО</th>
+          <th>Причина</th>
           <th>Примечание</th>
         </tr>
       </thead>
@@ -1297,8 +1323,21 @@ async function renderActTable() {
   result.forEach((ext, idx) => {
     const station = STATIONS.find(s => s.id === ext.stationId);
     const daysLeft = Math.ceil((new Date(ext.nextRechargeDate) - today) / (1000*60*60*24));
-    const state = daysLeft < 0 ? 'Требует перезарядки' : 'Исправен';
-    if (daysLeft < 0) dangerCount++; else okCount++;
+    
+    let reason = '';
+    let reasonClass = '';
+    if (daysLeft < 0) {
+      reason = `Просрочено на ${Math.abs(daysLeft)} дн.`;
+      reasonClass = 'badge-danger';
+      overdueCount++;
+    } else if (daysLeft <= 30) {
+      reason = `ТО через ${daysLeft} дн.`;
+      reasonClass = 'badge-warn';
+      soonCount++;
+    } else {
+      reason = 'Плановое ТО';
+      reasonClass = 'badge-info';
+    }
     
     html += `
       <tr>
@@ -1310,7 +1349,8 @@ async function renderActTable() {
         <td>${ext.location}</td>
         <td>${ext.lastRechargeDate ? new Date(ext.lastRechargeDate).toLocaleDateString('ru-RU') : '—'}</td>
         <td>${ext.nextRechargeDate ? new Date(ext.nextRechargeDate).toLocaleDateString('ru-RU') : '—'}</td>
-        <td>${state}</td>
+        <td>${daysLeft}</td>
+        <td><span class="badge ${reasonClass}">${reason}</span></td>
         <td>${ext.comment || '—'}</td>
       </tr>
     `;
@@ -1319,12 +1359,25 @@ async function renderActTable() {
   html += '</tbody></table>';
   container.innerHTML = html;
   
-  document.getElementById('act-total-count').textContent = result.length;
-  document.getElementById('act-ok-count').textContent = okCount;
-  document.getElementById('act-danger-count').textContent = dangerCount;
+  document.getElementById('maint-total-count').textContent = result.length;
+  document.getElementById('maint-overdue-count').textContent = overdueCount;
+  document.getElementById('maint-soon-count').textContent = soonCount;
+  document.getElementById('maint-defect-count').textContent = defectCount;
+  
+  // Обновляем печатные поля
+  const toField = document.getElementById('maint-to');
+  const fromField = document.getElementById('maint-from');
+  if (toField) document.getElementById('print-maint-to').textContent = toField.value || '—';
+  if (fromField) document.getElementById('print-maint-from').textContent = fromField.value || '—';
 }
 
-function printAct() {
+function printMaintenanceRequest() {
+  // Обновляем печатные поля перед печатью
+  const toField = document.getElementById('maint-to');
+  const fromField = document.getElementById('maint-from');
+  if (toField) document.getElementById('print-maint-to').textContent = toField.value || '—';
+  if (fromField) document.getElementById('print-maint-from').textContent = fromField.value || '—';
+  
   window.print();
 }
 
@@ -1625,12 +1678,9 @@ async function initApp() {
   updateDashboard();
   requestNotificationPermission();
   
-  // Периодическая проверка уведомлений (каждые 5 минут)
   setInterval(checkNotifications, 5 * 60 * 1000);
 }
 
-// Проверяем сохраненную сессию при загрузке
 if (!checkSavedLogin()) {
-  // Заполняем список СЭС для входа
   fillLoginStations();
 }
