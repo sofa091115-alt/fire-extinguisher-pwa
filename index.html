@@ -106,8 +106,8 @@
         <button class="btn btn-primary" onclick="switchTab('scan')" style="margin-top: 12px;">
           📷 Сканировать огнетушитель
         </button>
-        <button class="btn btn-info" onclick="showInventoryAct()" style="margin-top: 8px; width: 100%;">
-          📝 Акт инвентаризации
+        <button class="btn btn-warning" onclick="showMaintenanceRequest()" style="margin-top: 8px; width: 100%;">
+          📝 Заявка на ТО и перезарядку
         </button>
         <button class="btn btn-secondary" onclick="exportData()" style="margin-top: 8px; width: 100%;">
           📥 Экспорт данных (JSON)
@@ -148,8 +148,8 @@
     <!-- Журнал -->
     <div id="tab-journal" class="tab-content" style="display:none;">
       <div class="card no-print">
-        <h3>📋 Журнал учёта первичных средств пожаротушения</h3>
-        <p style="color: #666; margin-bottom: 12px;">Форма по таблице А.2 ГОСТ Р 59641-2021</p>
+        <h3>📋 Журнал эксплуатации систем противопожарной защиты</h3>
+        <p style="color: #666; margin-bottom: 12px;">Раздел XIII. Учет наличия, периодического осмотра и перезарядки огнетушителей<br>(п.60 Правил противопожарного режима в РФ)</p>
         
         <div class="journal-controls">
           <select id="journal-station-filter">
@@ -165,11 +165,11 @@
       </div>
 
       <div class="journal-title-block">
-        <h1>ЖУРНАЛ<br>учёта первичных средств пожаротушения</h1>
-        <p style="margin-top: 20px;">(форма по таблице А.2 ГОСТ Р 59641-2021)</p>
+        <h1>ЖУРНАЛ<br>эксплуатации систем противопожарной защиты</h1>
+        <p style="margin-top: 20px; font-weight: 600;">Раздел XIII. Учет наличия, периодического осмотра и перезарядки огнетушителей</p>
+        <p style="margin-top: 10px;">(п.60 Правил противопожарного режима в РФ)</p>
         <p style="margin-top: 30px;"><strong>Организация:</strong> <span id="print-org-name"></span></p>
         <p><strong>Объект:</strong> <span id="print-station-name"></span></p>
-        <p><strong>Ответственный за ПБ:</strong> <span id="print-responsible"></span></p>
         <p><strong>Дата начала ведения журнала:</strong> <span id="print-start-date"></span></p>
       </div>
 
@@ -178,7 +178,7 @@
           <thead>
             <tr>
               <th style="width: 40px;">№ п/п</th>
-              <th style="width: 180px;">Наименование объекта защиты</th>
+              <th style="width: 200px;">Наименование объекта защиты</th>
               <th style="width: 90px;">Марка (модель) огнетушителя</th>
               <th style="width: 100px;">Заводской номер</th>
               <th style="width: 100px;">Дата изготовления (год, месяц)</th>
@@ -196,7 +196,7 @@
 
       <div class="journal-signature-block">
         <p><strong>Журнал прошнурован, пронумерован и скреплён подписью ответственного лица.</strong></p>
-        <p style="margin-top: 40px;">Ответственный за пожарную безопасность: _________________ / <span id="print-sign-name"></span> /</p>
+        <p style="margin-top: 40px;">Ответственный за эксплуатацию систем противопожарной защиты: _________________ / ___________________ /</p>
         <p style="margin-top: 40px;">Дата: "___" _______________ 20___ г.</p>
       </div>
     </div>
@@ -344,8 +344,8 @@
     <div class="modal-content large" id="modal-bulk-qr-content"></div>
   </div>
 
-  <div class="modal" id="modal-act">
-    <div class="modal-content large" id="modal-act-content"></div>
+  <div class="modal" id="modal-maintenance">
+    <div class="modal-content large" id="modal-maintenance-content"></div>
   </div>
 
 </body>
