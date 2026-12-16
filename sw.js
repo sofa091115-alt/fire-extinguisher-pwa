@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fire-ext-v4';
+const CACHE_NAME = 'fire-ext-v5';
 const urlsToCache = [
   '/',
   '/index.html',
